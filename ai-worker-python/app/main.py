@@ -147,6 +147,10 @@ async def get_config():
     }
 
 
+def _count_chinese_chars(text: str) -> int:
+    return sum(1 for c in text if "\u4e00" <= c <= "\u9fff")
+
+
 @app.post("/sync/write-chapter")
 async def sync_write_chapter(req: SyncWriteChapterRequest):
     context = req.contextPack or req.contextPackContent or "（上下文包为空）"
@@ -154,38 +158,39 @@ async def sync_write_chapter(req: SyncWriteChapterRequest):
         logger.info("Sync write chapter fallback (no API key)")
         return fallback_chapter_content(context, req.chapterNo)
 
-    try:
-        prompt = CHAPTER_GENERATION_PROMPT.format(
-            context_pack=context, chapter_commit_schema=CHAPTER_COMMIT_SCHEMA
-        )
-        messages = [
-            {"role": "system", "content": "你是专业长篇小说写作助手。"},
-            {"role": "user", "content": prompt},
-        ]
+    prompt = CHAPTER_GENERATION_PROMPT.format(
+        context_pack=context, chapter_commit_schema=CHAPTER_COMMIT_SCHEMA
+    )
+    messages = [
+        {"role": "system", "content": "你是专业长篇小说写作助手。"},
+        {"role": "user", "content": prompt},
+    ]
+    text = await llm_client.chat(messages, json_mode=True, temperature=0.7, max_tokens=12000)
+    data = parse_json(text)
+    content = data.get("content", "")
+
+    # 字数不足时追加提示并最多重试一次
+    chinese_chars = _count_chinese_chars(content)
+    if chinese_chars < 3000:
+        logger.warning("Chapter too short (%d Chinese chars), retrying once", chinese_chars)
+        messages.append({"role": "assistant", "content": text})
+        messages.append({
+            "role": "user",
+            "content": f"当前正文汉字数仅 {chinese_chars}，不足 3000。请在保留已有剧情的基础上，扩展场景、对话、心理描写与环境渲染，使汉字数达到 3500 以上，然后重新输出完整 JSON。"
+        })
         text = await llm_client.chat(messages, json_mode=True, temperature=0.7, max_tokens=12000)
         data = parse_json(text)
         content = data.get("content", "")
+        chinese_chars = _count_chinese_chars(content)
 
-        # 字数不足时追加提示并最多重试一次
-        chinese_chars = sum(1 for c in content if "\u4e00" <= c <= "\u9fff")
-        if chinese_chars < 3000:
-            logger.warning("Chapter too short (%d Chinese chars), retrying once", chinese_chars)
-            messages.append({"role": "assistant", "content": text})
-            messages.append({
-                "role": "user",
-                "content": f"当前正文汉字数仅 {chinese_chars}，不足 3000。请在保留已有剧情的基础上，扩展场景、对话、心理描写与环境渲染，使汉字数达到 3500 以上，然后重新输出完整 JSON。"
-            })
-            text = await llm_client.chat(messages, json_mode=True, temperature=0.7, max_tokens=12000)
-            data = parse_json(text)
+    if chinese_chars < 3000:
+        raise ValueError(f"章节字数不足：仅 {chinese_chars} 个汉字，要求至少 3000 字")
 
-        return {
-            "plan": data.get("plan", ""),
-            "content": data.get("content", ""),
-            "commit": data.get("commit"),
-        }
-    except Exception as e:
-        logger.warning("LLM write chapter failed, using fallback: %s", e)
-        return fallback_chapter_content(context, req.chapterNo)
+    return {
+        "plan": data.get("plan", ""),
+        "content": content,
+        "commit": data.get("commit"),
+    }
 
 
 @app.post("/sync/quality-review")

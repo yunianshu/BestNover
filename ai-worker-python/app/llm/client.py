@@ -96,15 +96,7 @@ class LLMClient:
 
                 resp = await self._anthropic_client.messages.create(**kwargs)
                 text = "\n".join([block.text for block in resp.content if getattr(block, "type", None) == "text"])
-                if json_mode:
-                    # Try to extract JSON if wrapped in markdown
-                    try:
-                        json.loads(text)
-                    except json.JSONDecodeError:
-                        start = text.find("{")
-                        end = text.rfind("}")
-                        if start != -1 and end != -1:
-                            text = text[start:end + 1]
+                # 保留原始文本，由调用方使用 parse_json 做健壮解析
                 return text
             except Exception as e:
                 last_err = e

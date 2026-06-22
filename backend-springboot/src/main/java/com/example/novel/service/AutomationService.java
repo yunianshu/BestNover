@@ -92,16 +92,39 @@ public class AutomationService {
             log.info("Automation job {}: generating chapter {}", jobId, chapterNo);
 
             try {
-                AiWriteChapterRequest writeRequest = new AiWriteChapterRequest();
-                writeRequest.setContextPackId(request.getContextPackId());
-                writeRequest.setChapterNo(chapterNo);
-                writeRequest.setMode(mode);
+            AiWriteChapterResponse writeResponse = null;
+            int maxRetries = 3;
+            Exception lastWriteError = null;
+            for (int attempt = 0; attempt < maxRetries; attempt++) {
+                try {
+                    AiWriteChapterRequest writeRequest = new AiWriteChapterRequest();
+                    writeRequest.setContextPackId(request.getContextPackId());
+                    writeRequest.setChapterNo(chapterNo);
+                    writeRequest.setMode(mode);
 
-                AiWriteChapterResponse writeResponse = aiWritingService.writeChapter(request.getProjectId(), writeRequest);
-                Long chapterId = writeResponse.getChapterId();
-                Long versionId = writeResponse.getVersionId();
-                log.info("Automation job {}: chapter {} generated, chapterId={}, versionId={}",
-                    jobId, chapterNo, chapterId, versionId);
+                    writeResponse = aiWritingService.writeChapter(request.getProjectId(), writeRequest);
+                    break;
+                } catch (Exception e) {
+                    lastWriteError = e;
+                    log.warn("Automation job {}: chapter {} write attempt {}/{} failed: {}",
+                        jobId, chapterNo, attempt + 1, maxRetries, e.getMessage());
+                    if (attempt < maxRetries - 1) {
+                        try {
+                            Thread.sleep(2000L * (attempt + 1));
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                }
+            }
+            if (writeResponse == null) {
+                throw new RuntimeException("章节生成失败，已重试 " + maxRetries + " 次", lastWriteError);
+            }
+            Long chapterId = writeResponse.getChapterId();
+            Long versionId = writeResponse.getVersionId();
+            log.info("Automation job {}: chapter {} generated, chapterId={}, versionId={}",
+                jobId, chapterNo, chapterId, versionId);
 
                 if (!skipReviews) {
                     QualityReviewRequest qualityRequest = new QualityReviewRequest();
