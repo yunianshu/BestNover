@@ -1,0 +1,158 @@
+package com.example.novel.service;
+
+import com.example.novel.domain.Project;
+import com.example.novel.dto.AiWriteChapterRequest;
+import com.example.novel.dto.AiWriteChapterResponse;
+import com.example.novel.dto.AutomationRequest;
+import com.example.novel.dto.DeAiReviewRequest;
+import com.example.novel.dto.QualityReviewRequest;
+import com.example.novel.repository.ProjectRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AutomationService {
+
+    private final AiWritingService aiWritingService;
+    private final QualityReviewService qualityReviewService;
+    private final DeAiReviewService deAiReviewService;
+    private final CommitExtractorService commitExtractorService;
+    private final ChapterCommitService chapterCommitService;
+    private final ForeshadowingLedgerService ledgerService;
+    private final ProjectRepository projectRepository;
+    private final JobService jobService;
+
+    private final ConcurrentHashMap<String, AtomicBoolean> stopFlags = new ConcurrentHashMap<>();
+
+    public String startAutomation(AutomationRequest request) {
+        String jobId = createAutomationJob(request);
+        log.info("Starting automation job {} for project {}", jobId, request.getProjectId());
+        CompletableFuture.runAsync(() -> runPipeline(jobId, request));
+        return jobId;
+    }
+
+    private String createAutomationJob(AutomationRequest request) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("projectId", request.getProjectId());
+        payload.put("contextPackId", request.getContextPackId());
+        payload.put("startChapterNo", request.getStartChapterNo());
+        payload.put("chapterCount", request.getChapterCount());
+        payload.put("mode", request.getMode() != null ? request.getMode() : "draft");
+        return jobService.createJob("AUTOMATION", payload);
+    }
+
+    private void runPipeline(String jobId, AutomationRequest request) {
+        int startChapterNo = request.getStartChapterNo() != null ? request.getStartChapterNo() : 1;
+        int chapterCount = request.getChapterCount() != null ? request.getChapterCount() : 1;
+        int endChapterNo = startChapterNo + chapterCount - 1;
+        String mode = request.getMode() != null ? request.getMode() : "draft";
+
+        int totalChapters = estimateTotalChapters(request.getProjectId());
+
+        jobService.setJobStatus(jobId, "running", "自动化任务开始", null, chapterCount, null, null);
+
+        for (int chapterNo = startChapterNo; chapterNo <= endChapterNo; chapterNo++) {
+            if (shouldStop(jobId)) {
+                log.info("Automation job {} stopped by user", jobId);
+                jobService.setJobStatus(jobId, "stopped", "任务已停止", chapterNo, chapterCount, chapterNo - startChapterNo, null);
+                return;
+            }
+
+            // 伏笔回收门禁：检测当前章节之前是否有 critical dangling 线程已过期
+            try {
+                List<ForeshadowingLedgerService.Thread> dangling = ledgerService.danglingThreads(
+                    request.getProjectId(), chapterNo, totalChapters);
+                long critical = dangling.stream().filter(t -> "critical".equals(t.getPriority())).count();
+                if (critical > 0) {
+                    String msg = String.format("门禁警告：第 %d 章前存在 %d 条 critical 伏笔未回收", chapterNo, critical);
+                    log.warn("Automation job {}: {}", jobId, msg);
+                    jobService.setJobStatus(jobId, "running", msg + "，继续生成中...", chapterNo, chapterCount, chapterNo - startChapterNo, null);
+                }
+            } catch (Exception e) {
+                log.warn("Automation job {}: foreshadowing gate check failed: {}", jobId, e.getMessage());
+            }
+
+            int completedChapters = chapterNo - startChapterNo;
+            jobService.setJobStatus(jobId, "running", "正在生成第 " + chapterNo + " 章...",
+                chapterNo, chapterCount, completedChapters, null);
+            log.info("Automation job {}: generating chapter {}", jobId, chapterNo);
+
+            try {
+                AiWriteChapterRequest writeRequest = new AiWriteChapterRequest();
+                writeRequest.setContextPackId(request.getContextPackId());
+                writeRequest.setChapterNo(chapterNo);
+                writeRequest.setMode(mode);
+
+                AiWriteChapterResponse writeResponse = aiWritingService.writeChapter(request.getProjectId(), writeRequest);
+                Long chapterId = writeResponse.getChapterId();
+                Long versionId = writeResponse.getVersionId();
+                log.info("Automation job {}: chapter {} generated, chapterId={}, versionId={}",
+                    jobId, chapterNo, chapterId, versionId);
+
+                QualityReviewRequest qualityRequest = new QualityReviewRequest();
+                qualityRequest.setVersionId(versionId);
+                qualityRequest.setReviewMode("basic");
+                qualityReviewService.review(chapterId, qualityRequest);
+                log.info("Automation job {}: quality review done for chapter {}", jobId, chapterNo);
+
+                DeAiReviewRequest deAiRequest = new DeAiReviewRequest();
+                deAiRequest.setVersionId(versionId);
+                deAiReviewService.review(chapterId, deAiRequest);
+                log.info("Automation job {}: de-ai review done for chapter {}", jobId, chapterNo);
+
+                com.example.novel.domain.ChapterCommit commit = commitExtractorService.extractCommit(chapterId, versionId);
+                log.info("Automation job {}: commit extracted for chapter {}", jobId, chapterNo);
+
+                chapterCommitService.applyCommit(commit.getId());
+                log.info("Automation job {}: commit applied for chapter {}", jobId, chapterNo);
+
+                jobService.setJobStatus(jobId, "running",
+                    String.format("第 %d 章完成（%d/%d）", chapterNo, completedChapters + 1, chapterCount),
+                    chapterNo, chapterCount, completedChapters + 1, null);
+            } catch (Exception e) {
+                log.error("Automation job {}: failed at chapter {}", jobId, chapterNo, e);
+                jobService.setJobStatus(jobId, "failed",
+                    "第 " + chapterNo + " 章失败: " + e.getMessage(),
+                    chapterNo, chapterCount, chapterNo - startChapterNo, chapterNo);
+                return;
+            }
+        }
+
+        log.info("Automation job {}: all {} chapters completed", jobId, chapterCount);
+        jobService.setJobStatus(jobId, "success", "自动化任务完成",
+            endChapterNo, chapterCount, chapterCount, null);
+    }
+
+    private int estimateTotalChapters(Long projectId) {
+        try {
+            Project project = projectRepository.findById(projectId).orElse(null);
+            if (project != null && project.getTargetWords() != null && project.getTargetWords() > 0) {
+                // 按每章 3000 字估算
+                return Math.max(1, (int) (project.getTargetWords() / 3000));
+            }
+        } catch (Exception e) {
+            log.warn("Failed to estimate total chapters: {}", e.getMessage());
+        }
+        return 100;
+    }
+
+    public void stopAutomation(String jobId) {
+        stopFlags.computeIfAbsent(jobId, k -> new AtomicBoolean(false)).set(true);
+        log.info("Automation job {}: stop requested", jobId);
+    }
+
+    private boolean shouldStop(String jobId) {
+        AtomicBoolean flag = stopFlags.get(jobId);
+        return flag != null && flag.get();
+    }
+}

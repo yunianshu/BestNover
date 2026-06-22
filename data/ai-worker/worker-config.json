@@ -1,0 +1,7 @@
+{
+  "LLM_PROVIDER": "anthropic",
+  "LLM_API_KEY": "sk-cp-qsBke7oJNDKZ8USWVkQDszudsVNRQKmRv20swVhOupFYnON4yOMINeXrMe-_XUO8WSIP_I0vC59pZ4u9UBFTXTgiq2SdNprw2mbaf6YsvFvF8ULwXFw95UY",
+  "LLM_BASE_URL": "https://api.minimaxi.com/anthropic",
+  "LLM_MODEL": "MiniMax-M3",
+  "EMBEDDING_MODEL": "text-embedding-3-small"
+}

@@ -1,0 +1,336 @@
+import asyncio
+import json
+import logging
+
+import redis
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel
+
+from app.backend.client import BackendClient
+from app.config import settings
+from app.extractors.commit_extractor import extract_commit
+from app.external_configs import discover_external_configs
+from app.local_ai import discover_local_models, get_preset
+from app.ai_flavor import detect_ai_flavor
+from app.fallbacks import (
+    fallback_chapter_content,
+    fallback_deai_review,
+    fallback_extract_commit,
+    fallback_quality_review,
+)
+from app.jobs.worker import get_job_status, set_job_status, stop_event, worker_loop
+from app.llm.client import LLMClient
+from app.models import JobStatus
+from app.prompts.chapter import CHAPTER_GENERATION_PROMPT
+from app.prompts.commit import CHAPTER_COMMIT_SCHEMA
+from app.reviewers.deai_reviewer import review_deai
+from app.reviewers.quality_reviewer import review_quality
+from app.utils import estimate_tokens, parse_json
+
+logging.basicConfig(
+    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+app = FastAPI(title="Novel AI Worker", version="0.2.0")
+
+
+@app.middleware("http")
+async def add_charset_middleware(request: Request, call_next):
+    response = await call_next(request)
+    ct = response.headers.get("content-type", "")
+    if ct == "application/json":
+        response.headers["content-type"] = "application/json; charset=utf-8"
+    return response
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled exception in %s %s: %s", request.method, request.url, exc)
+    return JSONResponse(status_code=500, content={"detail": str(exc), "type": type(exc).__name__})
+
+
+redis_client = redis.Redis(
+    host=settings.REDIS_HOST,
+    port=settings.REDIS_PORT,
+    db=settings.REDIS_DB,
+    decode_responses=True,
+    socket_connect_timeout=3,
+    socket_timeout=5,
+)
+
+llm_client = LLMClient(settings)
+backend_client = BackendClient(settings)
+
+
+def _api_key_available() -> bool:
+    return bool(settings.LLM_API_KEY and settings.LLM_API_KEY.strip())
+
+
+class LLMConfig(BaseModel):
+    provider: str | None = None
+    api_key: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    embedding_model: str | None = None
+
+
+class SyncWriteChapterRequest(BaseModel):
+    contextPackContent: str
+    contextPack: str | None = None
+    chapterNo: int | None = None
+    mode: str | None = "draft"
+
+
+class SyncReviewRequest(BaseModel):
+    content: str
+    context: str | None = None
+    styleProfile: str | None = None
+    projectId: int | None = None
+
+
+class SyncExtractCommitRequest(BaseModel):
+    content: str
+    chapterNo: int | None = None
+
+
+@app.get("/health")
+async def health():
+    return {
+        "status": "ok",
+        "model": settings.LLM_MODEL,
+        "api_key_available": _api_key_available(),
+    }
+
+
+
+
+
+@app.post("/config")
+async def update_config(request: Request):
+    try:
+        raw = await request.body()
+        logger.info("Received raw config body: %s", raw.decode() if raw else "<empty>")
+        data = json.loads(raw) if raw else {}
+    except Exception as e:
+        logger.warning("Failed to parse config body: %s", e)
+        data = {}
+    settings.update_llm_config(
+        provider=data.get("provider"),
+        api_key=data.get("api_key"),
+        base_url=data.get("base_url"),
+        model=data.get("model"),
+        embedding_model=data.get("embedding_model"),
+    )
+    llm_client.update_config(settings)
+    logger.info("LLM config updated, provider=%s, model=%s, base_url=%s", settings.LLM_PROVIDER, settings.LLM_MODEL, settings.LLM_BASE_URL)
+    return {
+        "status": "ok",
+        "provider": settings.LLM_PROVIDER,
+        "base_url": settings.LLM_BASE_URL,
+        "model": settings.LLM_MODEL,
+        "embedding_model": settings.EMBEDDING_MODEL,
+        "api_key_set": _api_key_available(),
+    }
+
+
+@app.get("/config")
+async def get_config():
+    return {
+        "provider": settings.LLM_PROVIDER,
+        "base_url": settings.LLM_BASE_URL,
+        "model": settings.LLM_MODEL,
+        "embedding_model": settings.EMBEDDING_MODEL,
+        "api_key_set": _api_key_available(),
+    }
+
+
+@app.post("/sync/write-chapter")
+async def sync_write_chapter(req: SyncWriteChapterRequest):
+    context = req.contextPack or req.contextPackContent or "（上下文包为空）"
+    if not _api_key_available():
+        logger.info("Sync write chapter fallback (no API key)")
+        return fallback_chapter_content(context, req.chapterNo)
+
+    try:
+        prompt = CHAPTER_GENERATION_PROMPT.format(
+            context_pack=context, chapter_commit_schema=CHAPTER_COMMIT_SCHEMA
+        )
+        text = await llm_client.chat(
+            [
+                {"role": "system", "content": "你是专业长篇小说写作助手。"},
+                {"role": "user", "content": prompt},
+            ],
+            json_mode=True,
+            temperature=0.7,
+        )
+        data = parse_json(text)
+        return {
+            "plan": data.get("plan", ""),
+            "content": data.get("content", ""),
+            "commit": data.get("commit"),
+        }
+    except Exception as e:
+        logger.warning("LLM write chapter failed, using fallback: %s", e)
+        return fallback_chapter_content(context, req.chapterNo)
+
+
+@app.post("/sync/quality-review")
+async def sync_quality_review(req: SyncReviewRequest):
+    if not _api_key_available():
+        logger.info("Sync quality review fallback (no API key)")
+        return fallback_quality_review(req.content)
+
+    try:
+        review = await review_quality(llm_client, req.content, req.context or "")
+        return review.model_dump()
+    except Exception as e:
+        logger.warning("LLM quality review failed, using fallback: %s", e)
+        return fallback_quality_review(req.content)
+
+
+@app.post("/sync/deai-review")
+async def sync_deai_review(req: SyncReviewRequest):
+    if not _api_key_available():
+        logger.info("Sync deai review fallback (no API key)")
+        return fallback_deai_review(req.content)
+
+    try:
+        review = await review_deai(llm_client, req.content, req.styleProfile or "")
+        return review.model_dump()
+    except Exception as e:
+        logger.warning("LLM deai review failed, using fallback: %s", e)
+        return fallback_deai_review(req.content)
+
+
+@app.post("/sync/extract-commit")
+async def sync_extract_commit(req: SyncExtractCommitRequest):
+    if not _api_key_available():
+        logger.info("Sync extract commit fallback (no API key)")
+        commit = fallback_extract_commit(req.content, req.chapterNo)
+        return commit.model_dump()
+
+    try:
+        commit = await extract_commit(llm_client, req.content, req.chapterNo)
+        return commit.model_dump()
+    except Exception as e:
+        logger.warning("LLM extract commit failed, using fallback: %s", e)
+        commit = fallback_extract_commit(req.content, req.chapterNo)
+        return commit.model_dump()
+
+
+
+@app.get("/local-models")
+async def local_models():
+    return await discover_local_models()
+
+
+@app.get("/local-presets")
+async def local_presets():
+    from app.local_ai import LOCAL_PRESETS
+    return {k: {"name": v["name"], "baseUrl": v["baseUrl"]} for k, v in LOCAL_PRESETS.items()}
+
+
+class AiFlavorRequest(BaseModel):
+    content: str
+
+
+@app.post("/detect-ai-flavor")
+async def detect_ai_flavor_endpoint(req: AiFlavorRequest):
+    return detect_ai_flavor(req.content)
+
+
+@app.get("/external-configs")
+async def external_configs():
+    return discover_external_configs()
+
+
+class ApplyExternalConfigRequest(BaseModel):
+    source: str
+
+
+@app.post("/apply-external-config")
+async def apply_external_config(req: ApplyExternalConfigRequest):
+    configs = discover_external_configs()
+    cfg = configs.get(req.source)
+    if not cfg or not cfg.get("apiKeySet"):
+        return JSONResponse(status_code=400, content={"message": "未找到有效的外部配置"})
+
+    # Re-read raw config from source
+    from app.external_configs import CONFIG_PATHS, PROVIDERS, _first_env, _read_json_file, _expand
+    api_key = ""
+    provider = cfg["provider"]
+    base_url = cfg["baseUrl"]
+    model = cfg["model"]
+
+    if cfg.get("source", "").startswith("~/.claude"):
+        data = _read_json_file(_expand("~/.claude/settings.json"))
+        env = data.get("env", {})
+        if req.source == "claude":
+            api_key = env.get("ANTHROPIC_AUTH_TOKEN") or env.get("ANTHROPIC_API_KEY", "")
+        else:
+            api_key = env.get("OPENAI_API_KEY", "")
+    elif cfg.get("source", "").startswith("~/.cursor"):
+        data = _read_json_file(_expand("~/.cursor/settings.json"))
+        env = data.get("env", {})
+        if req.source == "claude":
+            api_key = env.get("ANTHROPIC_AUTH_TOKEN") or env.get("ANTHROPIC_API_KEY", "")
+        else:
+            api_key = env.get("OPENAI_API_KEY", "")
+    else:
+        meta = PROVIDERS.get(req.source)
+        if meta:
+            api_key = _first_env(meta["apiKeyEnv"])
+
+    settings.update_llm_config(
+        provider=provider,
+        api_key=api_key,
+        base_url=base_url,
+        model=model,
+    )
+    llm_client.update_config(settings)
+    return {
+        "status": "ok",
+        "provider": settings.LLM_PROVIDER,
+        "base_url": settings.LLM_BASE_URL,
+        "model": settings.LLM_MODEL,
+        "api_key_set": _api_key_available(),
+    }
+
+
+@app.get("/jobs/{job_id}/stream")
+async def stream_job(job_id: str):
+    async def event_generator():
+        if not redis_client.exists(f"{settings.REDIS_JOB_KEY_PREFIX}{job_id}"):
+            status = JobStatus(jobId=job_id, status="pending", message="等待任务入队")
+            set_job_status(redis_client, status)
+        while True:
+            status = get_job_status(redis_client, job_id)
+            yield f"data: {status.model_dump_json()}\n\n"
+            if status.status in ("success", "failed"):
+                yield f"data: {status.model_dump_json()}\n\n"
+                break
+            await asyncio.sleep(1)
+
+    return StreamingResponse(
+        event_generator(), media_type="text/event-stream"
+    )
+
+
+@app.on_event("startup")
+async def startup_event():
+    try:
+        redis_client.ping()
+        logger.info("Redis connected: %s:%s", settings.REDIS_HOST, settings.REDIS_PORT)
+    except Exception as e:
+        logger.warning("Redis not available: %s", e)
+    asyncio.create_task(worker_loop(redis_client, llm_client, backend_client))
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    stop_event.set()
+    await backend_client.close()
+    logger.info("AI Worker shutdown")

@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: novel-memory-engine
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/novel_memory}
+    username: ${SPRING_DATASOURCE_USERNAME:novel}
+    password: ${SPRING_DATASOURCE_PASSWORD:novel123}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+    show-sql: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+server:
+  port: 8080
+
+ai:
+  worker:
+    base-url: ${AI_WORKER_BASE_URL:http://localhost:8000}
