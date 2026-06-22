@@ -5,9 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.*;
+import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 @Service
@@ -17,7 +19,17 @@ public class AiWorkerClient {
 
     private final AiWorkerConfig aiWorkerConfig;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = createRestTemplate();
+
+    private static RestTemplate createRestTemplate() {
+        RestTemplate rt = new RestTemplate();
+        // 确保 Worker 返回的中文按 UTF-8 解码
+        rt.getMessageConverters().stream()
+            .filter(c -> c instanceof StringHttpMessageConverter)
+            .findFirst()
+            .ifPresent(c -> ((StringHttpMessageConverter) c).setDefaultCharset(StandardCharsets.UTF_8));
+        return rt;
+    }
 
     public boolean isApiKeyAvailable() {
         try {
@@ -71,7 +83,8 @@ public class AiWorkerClient {
     private Map<String, Object> post(String path, Map<String, Object> body) {
         String url = aiWorkerConfig.getBaseUrl() + path;
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setContentType(new MediaType("application", "json", StandardCharsets.UTF_8));
+        headers.setAcceptCharset(java.util.List.of(StandardCharsets.UTF_8));
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
         ResponseEntity<Map> response = restTemplate.postForEntity(url, entity, Map.class);
         if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {

@@ -11,4 +11,6 @@ import java.util.Optional;
 public interface ChapterCommitRepository extends JpaRepository<ChapterCommit, Long> {
     List<ChapterCommit> findByChapterIdOrderByCreatedAtDesc(Long chapterId);
     Optional<ChapterCommit> findByVersionId(Long versionId);
+    Integer countByChapterIdIn(List<Long> chapterIds);
+    void deleteByChapterIdIn(List<Long> chapterIds);
 }

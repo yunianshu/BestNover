@@ -39,12 +39,13 @@ class LLMClient:
         messages,
         json_mode: bool = False,
         temperature: float = 0.7,
+        max_tokens: int | None = None,
     ) -> str:
         if self.provider == "anthropic":
-            return await self._anthropic_chat(messages, json_mode=json_mode, temperature=temperature)
-        return await self._openai_chat(messages, json_mode=json_mode, temperature=temperature)
+            return await self._anthropic_chat(messages, json_mode=json_mode, temperature=temperature, max_tokens=max_tokens)
+        return await self._openai_chat(messages, json_mode=json_mode, temperature=temperature, max_tokens=max_tokens)
 
-    async def _openai_chat(self, messages, json_mode: bool, temperature: float) -> str:
+    async def _openai_chat(self, messages, json_mode: bool, temperature: float, max_tokens: int | None) -> str:
         kwargs = {
             "model": self.model,
             "messages": messages,
@@ -52,6 +53,8 @@ class LLMClient:
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        if max_tokens:
+            kwargs["max_tokens"] = max_tokens
 
         last_err = None
         for attempt in range(self.max_retries + 1):
@@ -65,7 +68,7 @@ class LLMClient:
                     await asyncio.sleep(1 * (attempt + 1))
         raise last_err
 
-    async def _anthropic_chat(self, messages, json_mode: bool, temperature: float) -> str:
+    async def _anthropic_chat(self, messages, json_mode: bool, temperature: float, max_tokens: int | None) -> str:
         system = ""
         user_messages = []
         for m in messages:
@@ -84,7 +87,7 @@ class LLMClient:
                     "model": self.model,
                     "messages": user_messages,
                     "temperature": temperature,
-                    "max_tokens": 4096,
+                    "max_tokens": max_tokens if max_tokens else 4096,
                 }
                 if system:
                     kwargs["system"] = system

@@ -158,15 +158,26 @@ async def sync_write_chapter(req: SyncWriteChapterRequest):
         prompt = CHAPTER_GENERATION_PROMPT.format(
             context_pack=context, chapter_commit_schema=CHAPTER_COMMIT_SCHEMA
         )
-        text = await llm_client.chat(
-            [
-                {"role": "system", "content": "你是专业长篇小说写作助手。"},
-                {"role": "user", "content": prompt},
-            ],
-            json_mode=True,
-            temperature=0.7,
-        )
+        messages = [
+            {"role": "system", "content": "你是专业长篇小说写作助手。"},
+            {"role": "user", "content": prompt},
+        ]
+        text = await llm_client.chat(messages, json_mode=True, temperature=0.7, max_tokens=12000)
         data = parse_json(text)
+        content = data.get("content", "")
+
+        # 字数不足时追加提示并最多重试一次
+        chinese_chars = sum(1 for c in content if "\u4e00" <= c <= "\u9fff")
+        if chinese_chars < 3000:
+            logger.warning("Chapter too short (%d Chinese chars), retrying once", chinese_chars)
+            messages.append({"role": "assistant", "content": text})
+            messages.append({
+                "role": "user",
+                "content": f"当前正文汉字数仅 {chinese_chars}，不足 3000。请在保留已有剧情的基础上，扩展场景、对话、心理描写与环境渲染，使汉字数达到 3500 以上，然后重新输出完整 JSON。"
+            })
+            text = await llm_client.chat(messages, json_mode=True, temperature=0.7, max_tokens=12000)
+            data = parse_json(text)
+
         return {
             "plan": data.get("plan", ""),
             "content": data.get("content", ""),

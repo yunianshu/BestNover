@@ -9,4 +9,7 @@ import java.util.List;
 @Repository
 public interface AiFlavorReviewRepository extends JpaRepository<AiFlavorReview, Long> {
     List<AiFlavorReview> findByChapterIdOrderByCreatedAtDesc(Long chapterId);
+    List<AiFlavorReview> findByChapterIdIn(List<Long> chapterIds);
+    Integer countByChapterIdIn(List<Long> chapterIds);
+    void deleteByChapterIdIn(List<Long> chapterIds);
 }

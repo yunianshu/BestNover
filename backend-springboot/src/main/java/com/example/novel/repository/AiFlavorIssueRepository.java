@@ -9,4 +9,6 @@ import java.util.List;
 @Repository
 public interface AiFlavorIssueRepository extends JpaRepository<AiFlavorIssue, Long> {
     List<AiFlavorIssue> findByReviewId(Long reviewId);
+    Integer countByReviewIdIn(List<Long> reviewIds);
+    void deleteByReviewIdIn(List<Long> reviewIds);
 }

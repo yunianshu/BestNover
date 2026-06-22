@@ -9,4 +9,6 @@ public class AutomationRequest {
     private Integer startChapterNo;
     private Integer chapterCount;
     private String mode;
+    private Boolean skipReviews;
+    private Boolean skipCommit;
 }

@@ -16,6 +16,7 @@ public interface ChapterVersionRepository extends JpaRepository<ChapterVersion, 
     Optional<ChapterVersion> findFirstByChapterIdOrderByVersionNoDesc(Long chapterId);
 
     Integer countByChapterId(Long chapterId);
+    Integer countByChapterIdIn(List<Long> chapterIds);
     void deleteByChapterId(Long chapterId);
     void deleteByChapterIdIn(List<Long> chapterIds);
 }

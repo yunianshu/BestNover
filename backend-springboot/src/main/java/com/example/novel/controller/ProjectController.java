@@ -1,6 +1,7 @@
 package com.example.novel.controller;
 
 import com.example.novel.dto.ProjectDto;
+import com.example.novel.service.ProjectCleanupService;
 import com.example.novel.service.ProjectService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import java.util.Map;
 public class ProjectController {
 
     private final ProjectService projectService;
+    private final ProjectCleanupService projectCleanupService;
 
     @PostMapping
     public ResponseEntity<ProjectDto.Response> create(@Valid @RequestBody ProjectDto.CreateRequest req) {
@@ -45,5 +47,10 @@ public class ProjectController {
         Map<String, Object> result = new HashMap<>();
         result.put("deleted", true);
         return ResponseEntity.ok(result);
+    }
+
+    @PostMapping("/{id}/clear-generated-data")
+    public ResponseEntity<Map<String, Object>> clearGeneratedData(@PathVariable Long id) {
+        return ResponseEntity.ok(projectCleanupService.clearGeneratedData(id));
     }
 }

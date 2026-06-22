@@ -48,6 +48,8 @@ public class AutomationService {
         payload.put("startChapterNo", request.getStartChapterNo());
         payload.put("chapterCount", request.getChapterCount());
         payload.put("mode", request.getMode() != null ? request.getMode() : "draft");
+        payload.put("skipReviews", request.getSkipReviews() != null ? request.getSkipReviews() : false);
+        payload.put("skipCommit", request.getSkipCommit() != null ? request.getSkipCommit() : false);
         return jobService.createJob("AUTOMATION", payload);
     }
 
@@ -56,6 +58,8 @@ public class AutomationService {
         int chapterCount = request.getChapterCount() != null ? request.getChapterCount() : 1;
         int endChapterNo = startChapterNo + chapterCount - 1;
         String mode = request.getMode() != null ? request.getMode() : "draft";
+        boolean skipReviews = Boolean.TRUE.equals(request.getSkipReviews());
+        boolean skipCommit = Boolean.TRUE.equals(request.getSkipCommit());
 
         int totalChapters = estimateTotalChapters(request.getProjectId());
 
@@ -99,22 +103,26 @@ public class AutomationService {
                 log.info("Automation job {}: chapter {} generated, chapterId={}, versionId={}",
                     jobId, chapterNo, chapterId, versionId);
 
-                QualityReviewRequest qualityRequest = new QualityReviewRequest();
-                qualityRequest.setVersionId(versionId);
-                qualityRequest.setReviewMode("basic");
-                qualityReviewService.review(chapterId, qualityRequest);
-                log.info("Automation job {}: quality review done for chapter {}", jobId, chapterNo);
+                if (!skipReviews) {
+                    QualityReviewRequest qualityRequest = new QualityReviewRequest();
+                    qualityRequest.setVersionId(versionId);
+                    qualityRequest.setReviewMode("basic");
+                    qualityReviewService.review(chapterId, qualityRequest);
+                    log.info("Automation job {}: quality review done for chapter {}", jobId, chapterNo);
 
-                DeAiReviewRequest deAiRequest = new DeAiReviewRequest();
-                deAiRequest.setVersionId(versionId);
-                deAiReviewService.review(chapterId, deAiRequest);
-                log.info("Automation job {}: de-ai review done for chapter {}", jobId, chapterNo);
+                    DeAiReviewRequest deAiRequest = new DeAiReviewRequest();
+                    deAiRequest.setVersionId(versionId);
+                    deAiReviewService.review(chapterId, deAiRequest);
+                    log.info("Automation job {}: de-ai review done for chapter {}", jobId, chapterNo);
+                }
 
-                com.example.novel.domain.ChapterCommit commit = commitExtractorService.extractCommit(chapterId, versionId);
-                log.info("Automation job {}: commit extracted for chapter {}", jobId, chapterNo);
+                if (!skipCommit) {
+                    com.example.novel.domain.ChapterCommit commit = commitExtractorService.extractCommit(chapterId, versionId);
+                    log.info("Automation job {}: commit extracted for chapter {}", jobId, chapterNo);
 
-                chapterCommitService.applyCommit(commit.getId());
-                log.info("Automation job {}: commit applied for chapter {}", jobId, chapterNo);
+                    chapterCommitService.applyCommit(commit.getId());
+                    log.info("Automation job {}: commit applied for chapter {}", jobId, chapterNo);
+                }
 
                 jobService.setJobStatus(jobId, "running",
                     String.format("第 %d 章完成（%d/%d）", chapterNo, completedChapters + 1, chapterCount),

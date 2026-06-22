@@ -9,4 +9,7 @@ import java.util.List;
 @Repository
 public interface QualityReviewRepository extends JpaRepository<QualityReview, Long> {
     List<QualityReview> findByChapterIdOrderByCreatedAtDesc(Long chapterId);
+    List<QualityReview> findByChapterIdIn(List<Long> chapterIds);
+    Integer countByChapterIdIn(List<Long> chapterIds);
+    void deleteByChapterIdIn(List<Long> chapterIds);
 }
