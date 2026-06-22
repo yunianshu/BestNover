@@ -14,6 +14,7 @@ import com.example.novel.repository.ChapterVersionRepository;
 import com.example.novel.repository.ContextPackRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,7 +41,12 @@ public class AiWritingService {
 
         Integer chapterNo = request.getChapterNo() != null ? request.getChapterNo() : pack.getChapterNo();
 
-        Chapter chapter = chapterRepository.findByProjectIdAndChapterNo(projectId, chapterNo)
+        Chapter chapter = findOrCreateChapter(projectId, chapterNo);
+        return writeOrQueueChapter(projectId, chapter, pack, chapterNo, request.getMode());
+    }
+
+    private Chapter findOrCreateChapter(Long projectId, Integer chapterNo) {
+        return chapterRepository.findByProjectIdAndChapterNo(projectId, chapterNo)
             .orElseGet(() -> {
                 Chapter c = new Chapter();
                 c.setProjectId(projectId);
@@ -48,9 +54,18 @@ public class AiWritingService {
                 c.setTitle("第" + chapterNo + "章");
                 c.setContent("");
                 c.setStatus(ChapterStatus.draft);
-                return chapterRepository.save(c);
+                try {
+                    return chapterRepository.save(c);
+                } catch (DataIntegrityViolationException e) {
+                    // 并发场景下另一请求已创建，重新查找
+                    log.warn("Concurrent chapter creation for project {} chapter {}, retrying find", projectId, chapterNo);
+                    return chapterRepository.findByProjectIdAndChapterNo(projectId, chapterNo)
+                        .orElseThrow(() -> new RuntimeException("Failed to find or create chapter " + chapterNo, e));
+                }
             });
+    }
 
+    private AiWriteChapterResponse writeOrQueueChapter(Long projectId, Chapter chapter, ContextPack pack, Integer chapterNo, String mode) {
         // 同步回退模式：优先调用 AI Worker 同步接口；无 API Key 时返回占位内容
         if (aiWorkerConfig.isSyncFallback()) {
             if (aiWorkerClient.isApiKeyAvailable()) {
@@ -90,7 +105,7 @@ public class AiWritingService {
         payload.put("contextPackId", pack.getId());
         payload.put("chapterId", chapter.getId());
         payload.put("chapterNo", chapterNo);
-        payload.put("mode", request.getMode());
+        payload.put("mode", mode);
         String jobId = jobService.createJob("GENERATE_CHAPTER_CONTENT", payload);
 
         ChapterVersion version = chapterService.saveVersion(chapter.getId(), "", "AI 生成中", ChapterVersionType.draft.name());
