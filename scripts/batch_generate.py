@@ -42,6 +42,7 @@ def main():
     parser.add_argument("--skip-reviews", action="store_true")
     parser.add_argument("--skip-commit", action="store_true")
     parser.add_argument("--log", default="batch_generate.log")
+    parser.add_argument("--job-id", type=str, default=None, help="仅监控已有任务，不创建新任务")
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -51,28 +52,32 @@ def main():
     )
     logger = logging.getLogger("batch_generate")
 
-    logger.info(
-        "启动批量生成: project=%s context_pack=%s start=%s count=%s skip_reviews=%s skip_commit=%s",
-        args.project, args.context_pack, args.start, args.count, args.skip_reviews, args.skip_commit,
-    )
+    job_id = args.job_id
+    if job_id:
+        logger.info("恢复监控任务: %s", job_id)
+    else:
+        logger.info(
+            "启动批量生成: project=%s context_pack=%s start=%s count=%s skip_reviews=%s skip_commit=%s",
+            args.project, args.context_pack, args.start, args.count, args.skip_reviews, args.skip_commit,
+        )
 
-    body = {
-        "projectId": args.project,
-        "contextPackId": args.context_pack,
-        "startChapterNo": args.start,
-        "chapterCount": args.count,
-        "mode": args.mode,
-        "skipReviews": args.skip_reviews,
-        "skipCommit": args.skip_commit,
-    }
-    try:
-        resp = post("/api/automation/start", body)
-    except Exception as e:
-        logger.error("启动任务失败: %s", e)
-        sys.exit(1)
+        body = {
+            "projectId": args.project,
+            "contextPackId": args.context_pack,
+            "startChapterNo": args.start,
+            "chapterCount": args.count,
+            "mode": args.mode,
+            "skipReviews": args.skip_reviews,
+            "skipCommit": args.skip_commit,
+        }
+        try:
+            resp = post("/api/automation/start", body)
+        except Exception as e:
+            logger.error("启动任务失败: %s", e)
+            sys.exit(1)
 
-    job_id = resp.get("jobId")
-    logger.info("任务已创建: %s", job_id)
+        job_id = resp.get("jobId")
+        logger.info("任务已创建: %s", job_id)
 
     last_status = None
     stuck_counter = 0

@@ -66,27 +66,15 @@ public class AiWritingService {
     }
 
     private AiWriteChapterResponse writeOrQueueChapter(Long projectId, Chapter chapter, ContextPack pack, Integer chapterNo, String mode) {
-        // 同步回退模式：优先调用 AI Worker 同步接口；无 API Key 时返回占位内容
+        // 同步模式：直接调用 AI Worker 同步接口
         if (aiWorkerConfig.isSyncFallback()) {
-            if (aiWorkerClient.isApiKeyAvailable()) {
-                Map<String, Object> result = aiWorkerClient.syncWriteChapter(pack.getContent(), chapterNo);
-                String content = (String) result.getOrDefault("content", "");
-                String plan = (String) result.getOrDefault("plan", "AI 初稿生成");
-                ChapterVersion version = chapterService.saveVersion(chapter.getId(), content, plan, ChapterVersionType.draft.name());
-                chapter.setContent(content);
-                chapter.setWordCount(ChapterService.countWords(content));
-                chapter.setStatus(ChapterStatus.draft);
-                chapterRepository.save(chapter);
-
-                AiWriteChapterResponse response = new AiWriteChapterResponse();
-                response.setChapterId(chapter.getId());
-                response.setVersionId(version.getId());
-                response.setStatus("draft_created");
-                return response;
+            if (!aiWorkerClient.isApiKeyAvailable()) {
+                throw new RuntimeException("AI Worker API Key 不可用或 Worker 无法访问，拒绝生成占位章节");
             }
-
-            String content = generatePlaceholderContent(pack, chapterNo);
-            ChapterVersion version = chapterService.saveVersion(chapter.getId(), content, "AI 初稿生成", ChapterVersionType.draft.name());
+            Map<String, Object> result = aiWorkerClient.syncWriteChapter(pack.getContent(), chapterNo);
+            String content = (String) result.getOrDefault("content", "");
+            String plan = (String) result.getOrDefault("plan", "AI 初稿生成");
+            ChapterVersion version = chapterService.saveVersion(chapter.getId(), content, plan, ChapterVersionType.draft.name());
             chapter.setContent(content);
             chapter.setWordCount(ChapterService.countWords(content));
             chapter.setStatus(ChapterStatus.draft);
@@ -134,11 +122,4 @@ public class AiWritingService {
         chapterRepository.save(chapter);
     }
 
-    private String generatePlaceholderContent(ContextPack pack, Integer chapterNo) {
-        return "# 第" + chapterNo + "章 初稿\n\n" +
-            "（此为 MVP 占位正文。配置并启动 Python Worker 后，将改为调用 LLM 生成真实章节内容。）\n\n" +
-            "## 上下文摘要\n" +
-            (pack.getContent() != null ? pack.getContent().substring(0, Math.min(500, pack.getContent().length())) + "..." : "无") +
-            "\n\n（正文待 Worker 生成）\n";
-    }
 }
