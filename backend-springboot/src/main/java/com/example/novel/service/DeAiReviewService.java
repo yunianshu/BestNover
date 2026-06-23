@@ -87,11 +87,24 @@ public class DeAiReviewService {
         try {
             Map<String, Object> localDetect = aiWorkerClient.syncDetectAiFlavor(content);
             Object score = localDetect.get("ai_flavor_score");
+            int scaledLocal = -1;
             if (score != null) {
-                review.setAiFlavorScore(toInt(score, review.getAiFlavorScore()));
+                try {
+                    double raw = Double.parseDouble(score.toString());
+                    scaledLocal = (int) Math.round(raw * 10);
+                    scaledLocal = Math.max(0, Math.min(100, scaledLocal));
+                    int currentScore = review.getAiFlavorScore() != null ? review.getAiFlavorScore() : 100;
+                    // 本地检测为 0-10（越高越自然），换算为 0-100 分制，并取更严格（更低）的分数
+                    review.setAiFlavorScore(Math.min(currentScore, scaledLocal));
+                } catch (NumberFormatException ignored) {
+                }
             }
             String summary = review.getSummary() != null ? review.getSummary() : "";
-            summary += "\n本地确定性 AI 味评分：" + score + "/10。";
+            if (scaledLocal >= 0) {
+                summary += "\n本地确定性 AI 味评分：" + (scaledLocal / 10) + "/10（换算后 " + scaledLocal + "/100）。";
+            } else {
+                summary += "\n本地确定性 AI 味评分：" + score + "/10。";
+            }
             review.setSummary(summary.strip());
             review = aiFlavorReviewRepository.save(review);
             List<Map<String, Object>> localIssues = (List<Map<String, Object>>) localDetect.get("issues");

@@ -109,4 +109,59 @@ public class JobService {
     public ObjectMapper getObjectMapper() {
         return objectMapper;
     }
+
+    public int markRunningJobsAsInterrupted() {
+        int count = 0;
+        try {
+            var keys = redisTemplate.keys(JOB_KEY_PREFIX + "*");
+            if (keys == null) return count;
+            for (String key : keys) {
+                Map<Object, Object> entries = redisTemplate.opsForHash().entries(key);
+                if (entries == null || entries.isEmpty()) continue;
+                String type = String.valueOf(entries.getOrDefault("type", ""));
+                String status = String.valueOf(entries.getOrDefault("status", ""));
+                if ("AUTOMATION".equals(type) && "running".equals(status)) {
+                    redisTemplate.opsForHash().put(key, "status", "failed");
+                    redisTemplate.opsForHash().put(key, "error", "Backend 重启导致任务中断");
+                    redisTemplate.opsForHash().put(key, "updatedAt", LocalDateTime.now().toString());
+                    count++;
+                }
+            }
+            log.info("Marked {} running automation jobs as failed due to backend restart", count);
+        } catch (Exception e) {
+            log.error("Failed to mark running jobs as interrupted", e);
+        }
+        return count;
+    }
+
+    public java.util.List<Map<String, Object>> listRunningAutomationJobs() {
+        java.util.List<Map<String, Object>> result = new java.util.ArrayList<>();
+        try {
+            var keys = redisTemplate.keys(JOB_KEY_PREFIX + "*");
+            if (keys == null) return result;
+            // 后端启动时已通过 markRunningJobsAsInterrupted 清理僵尸任务，
+            // 此处窗口放宽到 30 分钟，避免单章生成耗时过长导致被误判为僵尸。
+            java.time.LocalDateTime windowStart = java.time.LocalDateTime.now().minusMinutes(30);
+            for (String key : keys) {
+                Map<Object, Object> entries = redisTemplate.opsForHash().entries(key);
+                if (entries == null || entries.isEmpty()) continue;
+                String type = String.valueOf(entries.getOrDefault("type", ""));
+                String status = String.valueOf(entries.getOrDefault("status", ""));
+                if ("AUTOMATION".equals(type) && "running".equals(status)) {
+                    String updatedAt = String.valueOf(entries.getOrDefault("updatedAt", ""));
+                    try {
+                        java.time.LocalDateTime dt = java.time.LocalDateTime.parse(updatedAt);
+                        if (dt.isBefore(windowStart)) continue;
+                    } catch (Exception ignored) {
+                    }
+                    Map<String, Object> job = new HashMap<>();
+                    entries.forEach((k, v) -> job.put(String.valueOf(k), v));
+                    result.add(job);
+                }
+            }
+        } catch (Exception e) {
+            log.error("Failed to list running automation jobs", e);
+        }
+        return result;
+    }
 }

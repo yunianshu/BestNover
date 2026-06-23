@@ -25,7 +25,7 @@ class Settings:
         "EMBEDDING_MODEL", _env("LLM_MODEL", "text-embedding-3-small")
     )
 
-    HTTP_TIMEOUT: int = int(os.getenv("HTTP_TIMEOUT", "120"))
+    HTTP_TIMEOUT: int = int(os.getenv("HTTP_TIMEOUT", "300"))
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
     MAX_RETRIES: int = int(os.getenv("MAX_RETRIES", "2"))
 

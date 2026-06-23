@@ -160,7 +160,7 @@ def _count_chinese_chars(text: str) -> int:
 
 async def _generate_chapter(messages: list) -> tuple[str, dict]:
     """调用 LLM 并解析 JSON；失败则抛出异常。"""
-    text = await llm_client.chat(messages, json_mode=True, temperature=0.7, max_tokens=12000)
+    text = await llm_client.chat(messages, json_mode=True, temperature=0.7, max_tokens=7500)
     data = parse_json(text)
     return text, data
 
@@ -260,8 +260,9 @@ async def sync_revise_chapter(req: SyncReviseRequest):
         {"role": "system", "content": "你是专业小说修订编辑。"},
         {"role": "user", "content": prompt},
     ]
+    original_chars = _count_chinese_chars(req.content)
     last_error = None
-    for attempt in range(2):
+    for attempt in range(3):
         text = await llm_client.chat(messages, json_mode=False, temperature=0.5, max_tokens=12000)
         content = text.strip()
         if content.startswith("```"):
@@ -275,12 +276,25 @@ async def sync_revise_chapter(req: SyncReviseRequest):
             return {"content": content}
 
         last_error = ValueError(f"修订后字数不足：仅 {chinese_chars} 个汉字，要求至少 3000 字")
-        logger.warning("Revise chapter attempt %d too short (%d chars), retrying with expansion instruction", attempt + 1, chinese_chars)
+        logger.warning(
+            "Revise chapter attempt %d too short (raw_len=%d, chinese_chars=%d), retrying...",
+            attempt + 1,
+            len(text),
+            chinese_chars,
+        )
         messages.append({"role": "assistant", "content": content})
         messages.append({
             "role": "user",
-            "content": f"当前修订后正文仅 {chinese_chars} 个汉字，不足 3000 字。请在保留已有修改的基础上，扩展场景描写、对话、心理活动与环境渲染，使汉字数达到 3500 以上，然后重新输出完整正文。"
+            "content": f"当前修订后正文仅 {chinese_chars} 个汉字，不足 3000 字。请严格在保留已有剧情与修改的基础上，大幅扩展场景描写、对话、心理活动与环境渲染，使汉字数达到 3500 以上，然后重新输出完整正文。"
         })
+
+    # 若多次修订仍无法达到字数要求，且原文字数已达标，则回退到原文，避免整批任务失败
+    if original_chars >= 3000:
+        logger.warning(
+            "Revision failed to produce >=3000 chars after 3 attempts (original=%d chars), falling back to original content",
+            original_chars,
+        )
+        return {"content": req.content}
 
     raise last_error
 

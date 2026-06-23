@@ -19,6 +19,7 @@ class LLMClient:
         self.model = cfg.LLM_MODEL
         self.embedding_model = cfg.EMBEDDING_MODEL
         self.max_retries = cfg.MAX_RETRIES
+        self.llm_timeout = float(getattr(cfg, "HTTP_TIMEOUT", 240))
         self._openai_client = None
         self._anthropic_client = None
 
@@ -26,13 +27,14 @@ class LLMClient:
             try:
                 from anthropic import AsyncAnthropic
                 import httpx
+                llm_timeout = float(getattr(cfg, "HTTP_TIMEOUT", 240))
                 kwargs = {
                     "api_key": cfg.LLM_API_KEY,
                     # 禁用 SDK 内部自动重试，由外层循环控制
                     "max_retries": 0,
                     # 使用自定义 HTTP 客户端并设置总超时
                     "http_client": httpx.AsyncClient(
-                        timeout=httpx.Timeout(300.0, connect=30.0),
+                        timeout=httpx.Timeout(llm_timeout, connect=30.0),
                         limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
                     ),
                 }
@@ -104,13 +106,14 @@ class LLMClient:
                 if json_mode:
                     kwargs["system"] = (kwargs.get("system", "") + "\n请只返回合法 JSON，不要包含任何额外说明。").strip()
 
+                llm_timeout = getattr(self, "llm_timeout", 240.0)
                 try:
                     resp = await asyncio.wait_for(
                         self._anthropic_client.messages.create(**kwargs),
-                        timeout=300.0,
+                        timeout=llm_timeout,
                     )
                 except asyncio.TimeoutError as te:
-                    raise RuntimeError("LLM 请求超时（300 秒）") from te
+                    raise RuntimeError(f"LLM 请求超时（{int(llm_timeout)} 秒）") from te
                 text = "\n".join([block.text for block in resp.content if getattr(block, "type", None) == "text"])
                 # 保留原始文本，由调用方使用 parse_json 做健壮解析
                 return text

@@ -36,3 +36,7 @@ export function stopAutomation(jobId: string): Promise<{ stopped: boolean }> {
     method: 'POST',
   });
 }
+
+export function getActiveAutomations(): Promise<AutomationStatus[]> {
+  return apiFetch<AutomationStatus[]>('/api/automation/active');
+}

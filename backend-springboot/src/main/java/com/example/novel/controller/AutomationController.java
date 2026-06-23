@@ -9,6 +9,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+import java.util.Map;
+
 @RestController
 @RequiredArgsConstructor
 @Slf4j
@@ -26,6 +29,12 @@ public class AutomationController {
     @GetMapping("/api/automation/status/{jobId}")
     public ResponseEntity<AutomationStatusResponse> status(@PathVariable String jobId) {
         return ResponseEntity.ok(AutomationStatusResponse.from(jobService.getJobStatus(jobId)));
+    }
+
+    @GetMapping("/api/automation/active")
+    public ResponseEntity<List<AutomationStatusResponse>> active() {
+        List<Map<String, Object>> jobs = jobService.listRunningAutomationJobs();
+        return ResponseEntity.ok(jobs.stream().map(AutomationStatusResponse::from).toList());
     }
 
     @PostMapping("/api/automation/{jobId}/stop")

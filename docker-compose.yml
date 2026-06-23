@@ -78,6 +78,8 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      MAX_RETRIES: "1"
+      HTTP_TIMEOUT: "300"
     volumes:
       - ./data/ai-worker:/app/data
       - ${USERPROFILE:-~}/.claude:/root/.claude:ro

@@ -106,8 +106,8 @@ def main():
             stuck_counter = 0
         else:
             stuck_counter += 1
-            if stuck_counter >= 180:  # 15 分钟无变化视为卡章
-                logger.error("卡章检测: 第 %s 章超过 15 分钟无进展，停止任务", current)
+            if stuck_counter >= 240:  # 20 分钟无变化视为卡章
+                logger.error("卡章检测: 第 %s 章超过 20 分钟无进展，停止任务", current)
                 try:
                     post(f"/api/automation/{job_id}/stop", {})
                 except Exception as e:

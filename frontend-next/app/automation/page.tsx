@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { listProjects } from '@/lib/api/projects';
 import { listContextPacks } from '@/lib/api/ai';
-import { startAutomation, getAutomationStatus, stopAutomation, type AutomationRequest, type AutomationStatus } from '@/lib/api/automation';
+import { startAutomation, getAutomationStatus, stopAutomation, getActiveAutomations, type AutomationRequest, type AutomationStatus } from '@/lib/api/automation';
 import { Project } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -69,6 +69,24 @@ export default function AutomationPage() {
         clearInterval(intervalRef.current);
       }
     };
+  }, []);
+
+  // 页面加载时检测是否有正在运行的自动化任务
+  useEffect(() => {
+    async function detectActive() {
+      try {
+        const active = await getActiveAutomations();
+        if (active.length > 0) {
+          const mine = active[0];
+          setJobId(mine.jobId);
+          setStatus(mine);
+          startPolling(mine.jobId);
+        }
+      } catch (e: any) {
+        // 静默忽略，不影响页面主功能
+      }
+    }
+    detectActive();
   }, []);
 
   function startPolling(id: string) {
@@ -185,7 +203,6 @@ export default function AutomationPage() {
               <Input
                 type="number"
                 min={1}
-                max={50}
                 value={chapterCount}
                 onChange={(e) => setChapterCount(Number(e.target.value))}
               />
