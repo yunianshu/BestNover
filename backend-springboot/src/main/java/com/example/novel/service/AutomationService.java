@@ -32,6 +32,9 @@ public class AutomationService {
     private final JobService jobService;
     private final AiWorkerClient aiWorkerClient;
     private final PipelineRunService pipelineRunService;
+    private final OutlinerService outlinerService;
+    private final BibleService bibleService;
+    private final CharacterService characterService;
 
     private final ConcurrentHashMap<String, AtomicBoolean> stopFlags = new ConcurrentHashMap<>();
 
@@ -103,6 +106,33 @@ public class AutomationService {
             log.info("Automation job {}: generating chapter {}", jobId, chapterNo);
 
             try {
+            // Phase 1A: 写正文前确保本章大纲已过审(多候选赛马)
+            try {
+                Long outlineStageRunId = runId != null
+                        ? pipelineRunService.startStage(runId, request.getProjectId(), chapterNo, "OUTLINE") : null;
+                List<com.example.novel.dto.BibleDto.Response> bibles = bibleService.listByProject(request.getProjectId());
+                List<com.example.novel.dto.CharacterDto.Response> characters = characterService.listByProject(request.getProjectId());
+                String premise = projectRepository.findById(request.getProjectId())
+                        .map(p -> p.getStyle() != null ? p.getStyle() : "").orElse("");
+                String context = OutlinerService.buildContext(bibles, characters, premise);
+                String prevSummaries = outlinerService.buildPrevSummaries(request.getProjectId(), chapterNo);
+                com.example.novel.domain.NovelOutline outline = outlinerService.ensureChapterOutlineApproved(
+                        request.getProjectId(), chapterNo, context, prevSummaries);
+                if (outline != null) {
+                    log.info("Automation job {}: chapter {} 大纲已就绪 (score={})",
+                            jobId, chapterNo, outline.getOverallScore());
+                    if (outlineStageRunId != null) {
+                        pipelineRunService.completeStage(outlineStageRunId,
+                                "{\"outlineId\":" + outline.getId() + ",\"score\":" + outline.getOverallScore() + "}");
+                    }
+                } else if (outlineStageRunId != null) {
+                    pipelineRunService.failStage(outlineStageRunId, "大纲生成失败");
+                }
+            } catch (Exception e) {
+                log.warn("Automation job {}: chapter {} 大纲生成异常(继续用 context_pack): {}",
+                        jobId, chapterNo, e.getMessage());
+            }
+
             // Phase 0: DRAFT 阶段 stage 记录
             Long draftStageRunId = runId != null
                     ? pipelineRunService.startStage(runId, request.getProjectId(), chapterNo, "DRAFT") : null;
