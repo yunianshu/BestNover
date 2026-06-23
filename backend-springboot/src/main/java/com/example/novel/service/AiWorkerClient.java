@@ -25,8 +25,8 @@ public class AiWorkerClient {
     private static RestTemplate createRestTemplate() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(30_000);
-        // 单章生成/审稿最长 3 分钟，超过则让上层重试
-        factory.setReadTimeout(180_000);
+        // 单章生成/审稿最长 10 分钟；后续章节因上下文变长可能需要数分钟
+        factory.setReadTimeout(600_000);
         RestTemplate rt = new RestTemplate(factory);
         // 确保 Worker 返回的中文按 UTF-8 解码
         rt.getMessageConverters().stream()
