@@ -270,3 +270,68 @@ CREATE TABLE IF NOT EXISTS novel_embedding (
     metadata JSONB,
     created_at TIMESTAMP DEFAULT NOW()
 );
+
+-- Phase 0: 运行基础设施表
+-- 流水线运行实例(一次批量/单章/整本生成的顶层记录)
+CREATE TABLE IF NOT EXISTS novel_pipeline_run (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL REFERENCES novel_project(id),
+    run_type VARCHAR(50) NOT NULL,
+    start_chapter_no INT,
+    end_chapter_no INT,
+    status VARCHAR(50) DEFAULT 'pending',
+    config_json JSONB,
+    current_chapter_no INT,
+    current_stage VARCHAR(100),
+    progress FLOAT DEFAULT 0,
+    error_message TEXT,
+    started_at TIMESTAMP,
+    finished_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_pipeline_run_project ON novel_pipeline_run(project_id, status);
+
+-- 阶段执行记录(每章每个阶段的执行明细,支持断点续传与排查)
+CREATE TABLE IF NOT EXISTS novel_pipeline_stage_run (
+    id BIGSERIAL PRIMARY KEY,
+    pipeline_run_id BIGINT NOT NULL REFERENCES novel_pipeline_run(id),
+    project_id BIGINT NOT NULL REFERENCES novel_project(id),
+    chapter_no INT,
+    stage VARCHAR(100) NOT NULL,
+    status VARCHAR(50) DEFAULT 'pending',
+    input_json JSONB,
+    output_json JSONB,
+    error_message TEXT,
+    retry_count INT DEFAULT 0,
+    started_at TIMESTAMP,
+    finished_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_stage_run_lookup ON novel_pipeline_stage_run(pipeline_run_id, chapter_no, stage);
+
+-- LLM 调用记录(每次 Worker 调用的输入输出/token/耗时/成本,排查金钥匙)
+CREATE TABLE IF NOT EXISTS novel_ai_job (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL REFERENCES novel_project(id),
+    pipeline_run_id BIGINT REFERENCES novel_pipeline_run(id),
+    stage_run_id BIGINT REFERENCES novel_pipeline_stage_run(id),
+    job_type VARCHAR(100) NOT NULL,
+    model_name VARCHAR(100),
+    prompt_code VARCHAR(100),
+    prompt_version VARCHAR(50),
+    input_json JSONB,
+    output_text TEXT,
+    parsed_json JSONB,
+    status VARCHAR(50) DEFAULT 'pending',
+    error_message TEXT,
+    retry_count INT DEFAULT 0,
+    token_input INT,
+    token_output INT,
+    cost_estimate NUMERIC(12, 6),
+    latency_ms BIGINT,
+    started_at TIMESTAMP,
+    finished_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_job_lookup ON novel_ai_job(project_id, job_type, status, created_at);
