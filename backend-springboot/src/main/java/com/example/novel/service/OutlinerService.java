@@ -40,6 +40,7 @@ public class OutlinerService {
     private final OutlineReviewParser reviewParser;
     private final NovelGateProperties gateProperties;
     private final AiWorkerClient aiWorkerClient;
+    private final JsonExtractor jsonExtractor;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
@@ -97,16 +98,18 @@ public class OutlinerService {
                     context, chapterNo, prevSummaries, feedback);
             String outlineText = (String) resp.getOrDefault("outline_text", "");
             Object parsed = resp.get("parsed");
-            if (!(parsed instanceof Map)) {
-                log.warn("候选生成: Worker 返回 parsed 非 Map,尝试从 outline_text 解析");
-                try {
-                    parsed = objectMapper.readValue(outlineText, Map.class);
-                } catch (Exception e) {
-                    log.warn("候选生成: outline_text 解析失败: {}", e.getMessage());
-                    return null;
-                }
+            java.util.Map<String, Object> parsedMap = null;
+            if (parsed instanceof Map) {
+                parsedMap = (Map<String, Object>) parsed;
+            } else {
+                // Worker parsed 为 null,用健壮的 JsonExtractor 从 outline_text 恢复
+                parsedMap = jsonExtractor.extractObject(outlineText);
             }
-            OutlineParseResult outline = mapToParseResult((Map<String, Object>) parsed);
+            if (parsedMap == null) {
+                log.warn("候选生成: outline_text 解析失败(JsonExtractor 也无法恢复)");
+                return null;
+            }
+            OutlineParseResult outline = mapToParseResult(parsedMap);
             OutlineParseResult.ValidationResult validation = structureValidator.validate(outline);
             if (!validation.isValid()) {
                 log.warn("候选生成: 本地结构校验失败: {}", validation.getErrors());
