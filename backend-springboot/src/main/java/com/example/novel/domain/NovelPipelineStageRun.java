@@ -4,6 +4,8 @@ import com.example.novel.enums.StageRunStatus;
 import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -30,9 +32,11 @@ public class NovelPipelineStageRun {
     @Enumerated(EnumType.STRING)
     private StageRunStatus status = StageRunStatus.PENDING;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "input_json", columnDefinition = "jsonb")
     private String inputJson;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "output_json", columnDefinition = "jsonb")
     private String outputJson;
 

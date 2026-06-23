@@ -4,6 +4,8 @@ import com.example.novel.enums.AiJobStatus;
 import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -37,12 +39,14 @@ public class NovelAiJob {
     @Column(name = "prompt_version", length = 50)
     private String promptVersion;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "input_json", columnDefinition = "jsonb")
     private String inputJson;
 
     @Column(name = "output_text", columnDefinition = "TEXT")
     private String outputText;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "parsed_json", columnDefinition = "jsonb")
     private String parsedJson;
 
