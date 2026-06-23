@@ -34,8 +34,8 @@ def get(path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--project", type=int, required=True)
-    parser.add_argument("--context-pack", type=int, required=True)
+    parser.add_argument("--project", type=int, default=None)
+    parser.add_argument("--context-pack", type=int, default=None)
     parser.add_argument("--start", type=int, default=1)
     parser.add_argument("--count", type=int, default=1000)
     parser.add_argument("--mode", default="draft")
@@ -56,6 +56,9 @@ def main():
     if job_id:
         logger.info("恢复监控任务: %s", job_id)
     else:
+        if args.project is None or args.context_pack is None:
+            logger.error("启动新任务时需要同时提供 --project 和 --context-pack")
+            sys.exit(1)
         logger.info(
             "启动批量生成: project=%s context_pack=%s start=%s count=%s skip_reviews=%s skip_commit=%s",
             args.project, args.context_pack, args.start, args.count, args.skip_reviews, args.skip_commit,
