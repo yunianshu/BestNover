@@ -24,6 +24,7 @@ from app.llm.client import LLMClient
 from app.models import JobStatus
 from app.prompts.chapter import CHAPTER_GENERATION_PROMPT
 from app.prompts.commit import CHAPTER_COMMIT_SCHEMA
+from app.prompts.revision import CHAPTER_REVISION_PROMPT, DEAI_REVISION_PROMPT
 from app.reviewers.deai_reviewer import review_deai
 from app.reviewers.quality_reviewer import review_quality
 from app.utils import estimate_tokens, parse_json
@@ -89,6 +90,12 @@ class SyncReviewRequest(BaseModel):
     context: str | None = None
     styleProfile: str | None = None
     projectId: int | None = None
+
+
+class SyncReviseRequest(BaseModel):
+    content: str
+    reviewFeedback: str
+    revisionType: str | None = "quality"  # quality | deai
 
 
 class SyncExtractCommitRequest(BaseModel):
@@ -237,6 +244,35 @@ async def sync_deai_review(req: SyncReviewRequest):
     except Exception as e:
         logger.warning("LLM deai review failed, using fallback: %s", e)
         return fallback_deai_review(req.content)
+
+
+@app.post("/sync/revise-chapter")
+async def sync_revise_chapter(req: SyncReviseRequest):
+    if not _api_key_available():
+        raise RuntimeError("AI Worker 未配置 API Key，无法修订章节")
+
+    prompt_template = CHAPTER_REVISION_PROMPT if req.revisionType == "quality" else DEAI_REVISION_PROMPT
+    prompt = prompt_template.format(
+        chapter_content=req.content,
+        review_feedback=req.reviewFeedback,
+    )
+    messages = [
+        {"role": "system", "content": "你是专业小说修订编辑。"},
+        {"role": "user", "content": prompt},
+    ]
+    text = await llm_client.chat(messages, json_mode=False, temperature=0.5, max_tokens=12000)
+    content = text.strip()
+    if content.startswith("```"):
+        import re
+        content = re.sub(r"^```(?:markdown)?\s*", "", content)
+        content = re.sub(r"\s*```$", "", content)
+        content = content.strip()
+
+    chinese_chars = _count_chinese_chars(content)
+    if chinese_chars < 3000:
+        raise ValueError(f"修订后字数不足：仅 {chinese_chars} 个汉字，要求至少 3000 字")
+
+    return {"content": content}
 
 
 @app.post("/sync/extract-commit")

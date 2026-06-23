@@ -1,11 +1,9 @@
 package com.example.novel.service;
 
+import com.example.novel.domain.ChapterVersion;
 import com.example.novel.domain.Project;
-import com.example.novel.dto.AiWriteChapterRequest;
-import com.example.novel.dto.AiWriteChapterResponse;
-import com.example.novel.dto.AutomationRequest;
-import com.example.novel.dto.DeAiReviewRequest;
-import com.example.novel.dto.QualityReviewRequest;
+import com.example.novel.dto.*;
+import com.example.novel.repository.ChapterVersionRepository;
 import com.example.novel.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,7 +28,9 @@ public class AutomationService {
     private final ChapterCommitService chapterCommitService;
     private final ForeshadowingLedgerService ledgerService;
     private final ProjectRepository projectRepository;
+    private final ChapterVersionRepository chapterVersionRepository;
     private final JobService jobService;
+    private final AiWorkerClient aiWorkerClient;
 
     private final ConcurrentHashMap<String, AtomicBoolean> stopFlags = new ConcurrentHashMap<>();
 
@@ -130,13 +130,29 @@ public class AutomationService {
                     QualityReviewRequest qualityRequest = new QualityReviewRequest();
                     qualityRequest.setVersionId(versionId);
                     qualityRequest.setReviewMode("basic");
-                    qualityReviewService.review(chapterId, qualityRequest);
-                    log.info("Automation job {}: quality review done for chapter {}", jobId, chapterNo);
+                    QualityReviewResponse qualityResponse = qualityReviewService.review(chapterId, qualityRequest);
+                    log.info("Automation job {}: quality review done for chapter {}, score={}",
+                        jobId, chapterNo, qualityResponse.getScore());
 
                     DeAiReviewRequest deAiRequest = new DeAiReviewRequest();
                     deAiRequest.setVersionId(versionId);
-                    deAiReviewService.review(chapterId, deAiRequest);
-                    log.info("Automation job {}: de-ai review done for chapter {}", jobId, chapterNo);
+                    DeAiReviewResponse deAiResponse = deAiReviewService.review(chapterId, deAiRequest);
+                    log.info("Automation job {}: de-ai review done for chapter {}, score={}",
+                        jobId, chapterNo, deAiResponse.getAiFlavorScore());
+
+                    // 质量检查不通过时，基于审稿意见进行改写（不是重写）
+                    String currentContent = getVersionContent(versionId);
+                    String feedback = buildRevisionFeedback(qualityResponse, deAiResponse);
+                    if (feedback != null && !feedback.isEmpty() && currentContent != null && !currentContent.isEmpty()) {
+                        log.info("Automation job {}: revising chapter {} based on review feedback", jobId, chapterNo);
+                        String revisionType = needQualityRevision(qualityResponse) ? "quality" : "deai";
+                        Map<String, Object> reviseResult = aiWorkerClient.syncReviseChapter(currentContent, feedback, revisionType);
+                        String revisedContent = (String) reviseResult.getOrDefault("content", "");
+                        if (!revisedContent.isEmpty()) {
+                            aiWritingService.handleChapterContentResult(chapterId, versionId, revisedContent);
+                            log.info("Automation job {}: chapter {} revised and saved", jobId, chapterNo);
+                        }
+                    }
                 }
 
                 if (!skipCommit) {
@@ -162,6 +178,68 @@ public class AutomationService {
         log.info("Automation job {}: all {} chapters completed", jobId, chapterCount);
         jobService.setJobStatus(jobId, "success", "自动化任务完成",
             endChapterNo, chapterCount, chapterCount, null);
+    }
+
+    private String getVersionContent(Long versionId) {
+        return chapterVersionRepository.findById(versionId)
+            .map(ChapterVersion::getContent)
+            .orElse("");
+    }
+
+    private boolean needQualityRevision(QualityReviewResponse response) {
+        if (response == null || response.getScore() == null) return false;
+        if (response.getScore() < 70) return true;
+        if (response.getIssues() != null) {
+            return response.getIssues().stream()
+                .anyMatch(i -> "critical".equals(i.getSeverity()) || "high".equals(i.getSeverity()));
+        }
+        return false;
+    }
+
+    private boolean needDeAiRevision(DeAiReviewResponse response) {
+        if (response == null || response.getAiFlavorScore() == null) return false;
+        if (response.getAiFlavorScore() < 70) return true;
+        if (response.getIssues() != null) {
+            return response.getIssues().stream()
+                .anyMatch(i -> "critical".equals(i.getSeverity()) || "high".equals(i.getSeverity()));
+        }
+        return false;
+    }
+
+    private String buildRevisionFeedback(QualityReviewResponse quality, DeAiReviewResponse deAi) {
+        StringBuilder sb = new StringBuilder();
+        boolean needQuality = needQualityRevision(quality);
+        boolean needDeAi = needDeAiRevision(deAi);
+        if (!needQuality && !needDeAi) {
+            return null;
+        }
+        if (needQuality) {
+            sb.append("【质量审稿】\n得分：").append(quality.getScore()).append("\n");
+            sb.append("总结：").append(quality.getSummary() != null ? quality.getSummary() : "").append("\n");
+            sb.append("问题：\n");
+            for (QualityIssueDto issue : quality.getIssues()) {
+                if ("critical".equals(issue.getSeverity()) || "high".equals(issue.getSeverity())) {
+                    sb.append("- [").append(issue.getSeverity()).append("] ")
+                        .append(issue.getIssueType()).append("：")
+                        .append(issue.getDescription() != null ? issue.getDescription() : "").append("；")
+                        .append("建议：").append(issue.getSuggestion() != null ? issue.getSuggestion() : "").append("\n");
+                }
+            }
+        }
+        if (needDeAi) {
+            sb.append("\n【去 AI 化审稿】\n得分：").append(deAi.getAiFlavorScore()).append("\n");
+            sb.append("总结：").append(deAi.getSummary() != null ? deAi.getSummary() : "").append("\n");
+            sb.append("问题：\n");
+            for (AiFlavorIssueDto issue : deAi.getIssues()) {
+                if ("critical".equals(issue.getSeverity()) || "high".equals(issue.getSeverity())) {
+                    sb.append("- [").append(issue.getSeverity()).append("] ")
+                        .append(issue.getIssueType()).append("：")
+                        .append(issue.getProblem() != null ? issue.getProblem() : "").append("；")
+                        .append("建议：").append(issue.getSuggestion() != null ? issue.getSuggestion() : "").append("\n");
+                }
+            }
+        }
+        return sb.toString();
     }
 
     private int estimateTotalChapters(Long projectId) {

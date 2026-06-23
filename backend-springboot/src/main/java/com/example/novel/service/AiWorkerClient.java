@@ -66,6 +66,14 @@ public class AiWorkerClient {
         ));
     }
 
+    public Map<String, Object> syncReviseChapter(String content, String reviewFeedback, String revisionType) {
+        return post("/sync/revise-chapter", Map.of(
+            "content", content != null ? content : "",
+            "reviewFeedback", reviewFeedback != null ? reviewFeedback : "",
+            "revisionType", revisionType != null ? revisionType : "quality"
+        ));
+    }
+
     public Map<String, Object> syncExtractCommit(String content, Integer chapterNo) {
         return post("/sync/extract-commit", Map.of(
             "content", content != null ? content : "",
