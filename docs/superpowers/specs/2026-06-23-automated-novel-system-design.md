@@ -36,13 +36,19 @@ Node 目录里的 `scripts/pipeline/` 流水线在真实项目(novels10-14)上�
 
 将 Node 的成熟能力**Java 重写迁移**到 Spring Boot 后端,把 Automation 流水线从"单 Agent 直写"升级为"多阶段闭环",使整本终审分稳定达到 8.5+。Node 目录在能力迁移完成后归档。
 
-### 0.4 阶段划分(对应优先级)
+### 0.4 阶段划分(对应优先级 + 范围收敛)
 
 | 阶段 | 目标 | 核心交付 | 预期效果 |
 |---|---|---|---|
-| **阶段一** | 大纲层 + 门禁 | Planner/Outliner/OutlineReviewer/ForeshadowingAudit + 4 张新表 + Automation 改造 | 整本质量 6→8 分 |
-| **阶段二** | 去 AI 化增强 | AI 味本地检测(Java) + 增量编辑 + 去AI化专项重写 | 单章 8→8.5+,消除 AI 塑料感 |
-| **阶段三** | 稳定运行 | auto_batch 看护 + 断点续传 + 卡章检测 + 企业微信推送 | 支撑 1000 章长跑不停机 |
+| **阶段 0** | 运行基础设施 | pipeline_run / stage_run / ai_job 三张运维表 + 阶段级 checkpoint | 生产可观测性、可排查、可恢复 |
+| **阶段 1A** | 大纲基础闭环 | novel_outline / outline_review / candidate 三张表 + Outliner + OutlineReviewer + outline_race | 单章大纲能赛马、过审、被 Writer 使用 |
+| **阶段 1B** | 伏笔闭环 | novel_foreshadowing_ledger + ForeshadowingAudit + 补丁应用 | critical_dangling 门禁,无烂尾 |
+| **阶段 2** | 去 AI 化增强 | AI 味本地检测(Java) + 增量编辑 + draft_race + 去AI化专项重写 | 单章 8→8.5+,消除 AI 塑料感 |
+| **阶段 3** | 稳定运行 | BatchWatchdog + 断点续传增强 + 企业微信 + GateWatchdog | 支撑 1000 章长跑不停机 |
+
+阶段一拆分为 1A/1B 是关键收敛:避免一次性把"大纲生成 + 大纲审查 + 大纲赛马 + 伏笔台账 + 伏笔门禁 + 伏笔补丁 + Automation 改造 + 前端"全做完导致调试失控。1A 验收通过后再做 1B。
+
+**阶段 0 是新增**:在引入多阶段流水线前,先建立 pipeline_run/stage_run/ai_job 运行基础设施。否则阶段 1A 一旦多轮重试/赛马失败,根本无法排查"这次跑到哪、哪章哪个阶段失败、用了多少 token"。现有 `JobService` 完全在 Redis 中,无持久化,不适合作为多阶段流水线的审计底座。
 
 ---
 
@@ -57,24 +63,26 @@ writeChapter → quality/deai review → commit extract + apply
 
 **演进后(8 阶段 + 3 门禁)**:
 ```
-Planner(世界观/角色)                    ── 契约校验
+Planner(世界观/角色,可选)              ── 契约校验
    ↓
 Outliner(逐章大纲,3 候选赛马)
    ↓
-OutlineReviewer(大纲评分)               ── 门禁1: 大纲 ≥ 8.5
+OutlineReviewer(大纲评分)               ── 门禁1: 大纲 ≥ outline_pass_score
    ↓
-ForeshadowingAudit(伏笔台账对账)        ── 门禁2: critical_dangling = 0
+ForeshadowingAudit(伏笔台账对账)        ── 门禁2: critical_dangling = 0(模式A) / due_in_window = 0(模式B)
    ↓
 Writer(正文,3 候选赛马 + 增量编辑)
    ↓
-Reviewer(正文评分,含本地 AI 味预筛)     ── 门禁3: 正文 ≥ 8.5
+Reviewer(正文评分,含本地 AI 味预筛)     ── 门禁3: 正文 ≥ draft_pass_score + ai_flavor ≥ min
    ↓
 QualityReview + DeAiReview(并行二次审稿)
    ↓
 CommitExtractor + ApplyCommit(状态回写)
    ↓
-BookReviewer(整本终审,8 维度加权)
+BookReviewer(整本终审,8 维度加权)       ── 观察指标,阶段2后变硬门禁
 ```
+
+**门槛均为配置项**(见 §7.5):阶段 1A/1B 用 8.0,阶段 2 升到 8.5。Planner 在阶段 1A 标注为"可选" — 世界观/角色可手工维护,不影响大纲闭环跑通。
 
 ### 1.2 组件职责(演进后)
 
@@ -98,9 +106,89 @@ Node 的 LLM 调用经验表明:**业务逻辑放在 Worker 会导致职责混�
 
 ## 2. 数据模型扩展
 
-### 2.1 新增 4 张表
+### 2.1 新增 7 张表(3 张运维 + 4 张业务)
 
-#### 2.1.1 `novel_outline`(大纲表)
+#### 2.1.0 运维基础设施表(阶段 0,前置)
+
+**`novel_pipeline_run`(流水线运行实例)** — 解决"这次批量跑到哪了、哪章失败、用了什么配置"
+
+```sql
+CREATE TABLE novel_pipeline_run (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL REFERENCES novel_project(id),
+    run_type VARCHAR(50) NOT NULL,       -- single_chapter / batch / book
+    start_chapter_no INT,
+    end_chapter_no INT,
+    status VARCHAR(50) DEFAULT 'pending', -- pending/running/success/failed/stopped
+    config_json JSONB,                   -- 本次运行使用的门槛/赛马数/lookahead 等配置快照
+    current_chapter_no INT,
+    current_stage VARCHAR(100),          -- planner/outline/outline_review/audit/draft/review/commit
+    progress FLOAT DEFAULT 0,
+    error_message TEXT,
+    started_at TIMESTAMP,
+    finished_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX idx_pipeline_run_project ON novel_pipeline_run(project_id, status);
+```
+
+**`novel_pipeline_stage_run`(阶段执行记录)** — 解决"哪个阶段失败、重试几次、耗时多少"
+
+```sql
+CREATE TABLE novel_pipeline_stage_run (
+    id BIGSERIAL PRIMARY KEY,
+    pipeline_run_id BIGINT NOT NULL REFERENCES novel_pipeline_run(id),
+    project_id BIGINT NOT NULL REFERENCES novel_project(id),
+    chapter_no INT,
+    stage VARCHAR(100) NOT NULL,         -- outline/draft/review/commit/audit...
+    status VARCHAR(50) DEFAULT 'pending',
+    input_json JSONB,                    -- 阶段输入摘要(不含全文,避免膨胀)
+    output_json JSONB,                   -- 阶段输出摘要(评分/候选数/verdict)
+    error_message TEXT,
+    retry_count INT DEFAULT 0,
+    started_at TIMESTAMP,
+    finished_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX idx_stage_run_lookup ON novel_pipeline_stage_run(pipeline_run_id, chapter_no, stage);
+```
+
+**`novel_ai_job`(LLM 调用记录)** — 解决"prompt 装配错没、解析对没、token/cost 多少、哪个候选被采纳"。每次 LLM 调用都记一条。
+
+```sql
+CREATE TABLE novel_ai_job (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL REFERENCES novel_project(id),
+    pipeline_run_id BIGINT REFERENCES novel_pipeline_run(id),
+    stage_run_id BIGINT REFERENCES novel_pipeline_stage_run(id),
+    job_type VARCHAR(100) NOT NULL,      -- GENERATE_OUTLINE/REVIEW_OUTLINE/GENERATE_CHAPTER...
+    model_name VARCHAR(100),
+    prompt_code VARCHAR(100),            -- outline.v1 / review.outline.v2
+    prompt_version VARCHAR(50),          -- 由 prompt 文件 hash 推导,保证可追溯
+    input_json JSONB,                    -- prompt 输入摘要
+    output_text TEXT,                    -- 原始 LLM 输出(便于排查解析失败)
+    parsed_json JSONB,                   -- 解析后的结构化结果
+    status VARCHAR(50) DEFAULT 'pending',
+    error_message TEXT,
+    retry_count INT DEFAULT 0,
+    token_input INT,
+    token_output INT,
+    cost_estimate NUMERIC(12, 6),
+    latency_ms BIGINT,
+    started_at TIMESTAMP,
+    finished_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX idx_ai_job_lookup ON novel_ai_job(project_id, job_type, status, created_at);
+```
+
+**设计约束**:
+- `input_json`/`output_json`/`output_text` 只存摘要或排查必需内容,**不存完整章节正文**(正文在 chapter_version 表),避免表膨胀
+- `novel_ai_job` 是排查的金钥匙:任何 LLM 调用解析失败,都能从 output_text 原文回溯
+- Redis 的 JobService 仍保留作实时队列,持久化和审计走这三张表
+
+#### 2.1.1 `novel_outline`(大纲表,阶段 1A)
 
 对应 Node 的 `chapters/outline/chapter_XXXX.json`。
 
@@ -134,15 +222,24 @@ CREATE TABLE novel_outline (
 );
 ```
 
-#### 2.1.2 `novel_foreshadowing_ledger`(伏笔台账)
+#### 2.1.2 `novel_foreshadowing_ledger`(伏笔台账,阶段 1B)
 
 对应 Node 的 `reports/foreshadowing_ledger.json`。
+
+**⚠️ 与现有 `novel_foreshadowing` 表的关系(必须明确,否则数据会乱)**:
+
+| 表 | 定位 | 数据来源 | 是否可被自动覆盖 |
+|---|---|---|---|
+| `novel_foreshadowing`(已存在) | **用户业务主数据** | 人工维护 | 否 |
+| `novel_foreshadowing_ledger`(新增) | **流水线运行台账** | Outliner 解析大纲、Audit 全量重建 | 是 |
+
+二者通过 `project_id + thread_id`(ledger)↔ `project_id + code`(foreshadowing)关联。`novel_foreshadowing` 的人工主数据是 ground truth,流水线只读不改;`ledger` 是自动化产物,可随时从大纲重建。
 
 ```sql
 CREATE TABLE novel_foreshadowing_ledger (
     id BIGSERIAL PRIMARY KEY,
     project_id BIGINT NOT NULL REFERENCES novel_project(id),
-    thread_id VARCHAR(20) NOT NULL,     -- F001, F002 ...
+    thread_id VARCHAR(20) NOT NULL,     -- F001, F002 ... 与 novel_foreshadowing.code 对齐
     planted_at_chapter INT NOT NULL,
     setup TEXT NOT NULL,                -- 埋设描述
     category VARCHAR(50) NOT NULL,      -- character_internal/plot_mystery/world_rule/power_system/relationship
@@ -153,6 +250,7 @@ CREATE TABLE novel_foreshadowing_ledger (
     resolved_at INT,
     resolution_plan TEXT,
     resolved_in_outline BOOLEAN DEFAULT FALSE,
+    source VARCHAR(20) DEFAULT 'auto',  -- auto(流水线扫描)/manual(人工同步自 foreshadowing)
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW(),
     UNIQUE(project_id, thread_id)
@@ -228,84 +326,257 @@ CREATE TABLE novel_outline_review (
 
 ---
 
-## 3. 阶段一详细设计 — 大纲层 + 门禁
+## 3. 阶段 0 详细设计 — 运行基础设施(前置)
 
-### 3.1 Planner Agent(世界观/角色生成)
+### 3.0 目标
 
-#### 3.1.1 职责
-- 输入:`premise.txt` + 项目配置 + origin/ 参考素材
-- 输出:写入 `novel_bible`(世界观/规则/禁忌)+ `novel_character`(主角+配角档案)
-- 兼容现有:若 bible/character 已存在则跳过(断点续传)
+在引入多阶段流水线前,先建立可观测、可排查、可恢复的运行底座。不做这步,后续 1A/1B 多轮重试和赛马一旦失败根本无法排查。
 
-#### 3.1.2 契约校验门禁
-Planner 输出后,Spring Boot 校验:
-- protagonist 必须有 name + motivation + speech_style
-- 至少 3 个有名配角
-- bible 至少包含 world_rule + forbidden_rule
-- 校验失败则重试(最多 3 次),仍失败阻断流程
+### 3.1 PipelineRunService(流水线运行编排)
 
-### 3.2 Outliner Agent(逐章大纲生成)
-
-#### 3.2.1 单章大纲生成流程
-```
-1. 加载 outline_memory:前序大纲摘要 + dangling 伏笔清单
-2. 装配 prompt(世界观+角色+premise+前章摘要+本章应回收伏笔)
-3. 调 Worker 生成(返回大纲 JSON 文本)
-4. Spring Boot 解析 JSON + 结构校验(必填字段非空)
-5. 解析 foreshadowing_field:登记新伏笔 / 标记回收伏笔到台账
-6. 写入 novel_outline + 增量更新 novel_foreshadowing_ledger
+```java
+class PipelineRunService {
+    Long startRun(projectId, runType, startNo, endNo, config);  // 建 pipeline_run
+    Long startStage(runId, chapterNo, stage);                   // 建 stage_run
+    void completeStage(stageRunId, outputSummary);              // 标记阶段成功
+    void failStage(stageRunId, error);                          // 标记阶段失败
+    void updateRunProgress(runId, chapterNo, stage);            // 更新当前进度
+    PipelineRun resumeFromCheckpoint(runId);                    // 断点续传
+}
 ```
 
-#### 3.2.2 多候选赛马(outline_race)
+### 3.2 CheckpointService(阶段级断点)
+
+从阶段 0 就要有的最小 checkpoint(不是阶段 3 才做)。每章每阶段完成时写检查点:
+
+```
+planner_done          — 世界观/角色就绪
+outline_approved      — 本章大纲过审
+foreshadowing_audited — 伏笔门禁通过(阶段 1B)
+draft_done            — 正文生成完成
+commit_applied        — 长期记忆已更新
+```
+
+重启后 `resumeFromCheckpoint()` 从最近检查点恢复,不重做已完成阶段。
+
+### 3.3 AiJobRecorder(LLM 调用记录器)
+
+封装在 Worker 调用层,Aromatically 记录每次 LLM 调用:
+
+```java
+AiJobRecord record = aiJobRecorder.start(jobType, promptCode, promptVersion, input);
+try {
+    String output = workerClient.callLlm(prompt, modelParams);
+    ParsedJson parsed = parseJson(output);
+    record.complete(output, parsed, tokens, latencyMs);
+} catch (Exception e) {
+    record.fail(e);
+}
+```
+
+### 3.4 阶段 0 交付清单
+
+**新建 Java 类**:
+- `domain/NovelPipelineRun.java`, `NovelPipelineStageRun.java`, `NovelAiJob.java`
+- `repository/PipelineRunRepository.java`, `PipelineStageRunRepository.java`, `AiJobRepository.java`
+- `service/PipelineRunService.java`, `CheckpointService.java`, `AiJobRecorder.java`
+- `dto/PipelineRunDto.java`, `StageRunDto.java`, `AiJobDto.java`
+
+**改造**:
+- `JobService`:Redis 仍作队列,但 createJob 时同步建 pipeline_run;job 完成时回写持久化状态
+- `AutomationService`:每次 stage 调用包到 startStage/completeStage 里
+
+**数据库**:3 张运维表(见 §2.1.0)
+
+### 3.5 阶段 0 验收标准
+
+- 启动一次 automation,能在 pipeline_run/stage_run/ai_job 表查到完整运行记录
+- 杀掉 backend 重启,能从 checkpoint 恢复未完成章节,不重做已完成阶段
+- 任何 LLM 调用解析失败,能从 ai_job.output_text 原文回溯
+
+---
+
+## 4. 阶段 1A 详细设计 — 大纲基础闭环
+
+### 4.1 目标
+
+最小可用的大纲闭环:单章大纲能生成、能评分、能赛马、能过门禁、能被 Writer 引用。**不含 Planner(世界观/角色手工维护即可)和伏笔台账(留 1B)**。
+
+### 4.2 OutlinerService(大纲生成)
+
+#### 4.2.1 单章大纲生成流程
+```
+1. 加载 outline_memory:前序大纲摘要(不含伏笔台账,留 1B)
+2. 装配 prompt(世界观+角色+premise+前章摘要)
+3. 调 Worker 生成(记录到 ai_job)
+4. Spring Boot 解析 JSON + 本地结构校验
+5. 写入 novel_outline
+```
+
+#### 4.2.2 多候选赛马(outline_race)
 - 同一章并发生成 N 个候选(默认 N=3),每个候选独立写 `novel_generation_candidate`
-- 每个候选立即调 OutlineReviewer 评分
-- 任一候选达 8.5 分:标记 is_promoted,复制到正式 `novel_outline`,停止其他候选
+- 每个候选立即调 OutlineReviewerService 评分
+- 任一候选达门槛:标记 is_promoted,复制到正式 `novel_outline`,停止其他候选
 - 全部失败:取最高分候选的审查反馈,汇总后进入下一轮(最多 3 轮 × 3 次)
 
-#### 3.2.3 大纲提前窗口
-写第 N 章正文前,确保第 N 到 N+lookahead(默认 10)章大纲都已生成并过审。窗口大小可配。
+### 4.3 OutlineReviewerService(大纲评分)
 
-### 3.3 OutlineReviewer Agent(大纲评分)
-
-#### 3.3.1 评分维度
+#### 4.3.1 评分维度
 | 维度 | 权重 | 说明 |
 |---|---|---|
 | 剧情推进 | 高 | 是否有明确推进,无重复 |
 | 前后衔接 | 高 | 是否承接前章,为后章铺垫 |
 | 独立冲突 | 中 | 本章是否有独立冲突,非过渡章 |
-| 伏笔设计 | 高 | 是否合理埋设/回收,无悬空 |
 | 结构功能 | 中 | story_beat 是否到位 |
 | 可写性 | 中 | 信息量是否足够 writer 落笔 |
 
-#### 3.3.2 本地确定性预检(嵌入 Spring Boot)
-调用 LLM 前,先跑本地校验,不达标的硬失败(不走 LLM 节省成本):
+**注意**:伏笔设计维度留到 1B(此时还没台账,无法评估伏笔回收)。
+
+#### 4.3.2 本地确定性预检(嵌入 Spring Boot)
+调用 LLM 前先跑本地校验,不达标的硬失败(不走 LLM 节省成本):
 - `key_events` 为空或少于 3 条
 - `summary` 是模板占位词("200字详细摘要""章节标题")
-- `foreshadowing_field`/`power_progression` 缺失
 - `characters_involved` 中规范角色名册核对(防称呼漂移)
 
-#### 3.3.3 输出契约
-```json
-{
-  "overall_score": 8.5,
-  "verdict": "通过|需修改|需重写",
-  "strengths": ["唯一优点,80字内"],
-  "weaknesses": ["唯一不足,80字内"],
-  "suggestions": ["唯一修改建议,80字内"],
-  "continuity_issues": ["连续性问题"],
-  "edits": [{"type":"replace","old":"...","new":"..."}],
-  "local_analysis": {"structure_ok":true, "character_presence":{"absent":[]}}
+### 4.4 大纲提前窗口
+
+写第 N 章正文前,确保第 N 到 N+lookahead(默认 10)章大纲都已生成并过审。窗口大小可配。
+
+### 4.5 AutomationService 接入
+
+阶段 1A 的 Automation 改造范围**收窄**:只在现有 writeChapter 前插入"确保本章大纲过审"步骤,不动 commit/review 流程。
+
+```java
+for (chapterNo in startNo..endNo) {
+    // 阶段 1A 新增:确保本章大纲过审(含赛马)
+    outlineService.ensureChapterOutlineApproved(projectId, chapterNo);
+
+    // 复用现有:writeChapter(review/commit 不动)
+    writeResponse = aiWritingService.writeChapter(...); // Writer 读取 novel_outline
+    ...
 }
 ```
 
-### 3.4 ForeshadowingAudit(伏笔闭环门禁)
+Writer 端改造:从 `novel_outline` 读取本章大纲(替代当前的纯 context_pack 驱动)。
 
-#### 3.4.1 触发时机
-全量大纲生成完成后、Writer 阶段开始前的**硬门禁**。
+### 4.6 阶段 1A 交付清单
 
-#### 3.4.2 流程
+**新建 Java 类**:
+- `service/OutlinerService.java` — 大纲生成 + 赛马
+- `service/OutlineReviewerService.java` — 大纲评分 + 本地预检
+- `service/OutlineRaceService.java` — 多候选赛马调度
+- `service/OutlineMemoryService.java` — 前序大纲摘要装配
+- `domain/NovelOutline.java`, `NovelGenerationCandidate.java`, `NovelOutlineReview.java`
+- 对应 Repository 3 个
+- `dto/OutlineDto.java`, `OutlineReviewDto.java`, `CandidateDto.java`
+
+**改造**:
+- `AiWritingService`:Writer 优先读 `novel_outline`(回退到 context_pack 兼容旧项目)
+- `AutomationService`:插入 ensureChapterOutlineApproved
+
+**新建 Worker 任务**:
+- `GENERATE_OUTLINE` — 单章大纲生成
+- `REVIEW_OUTLINE` — 大纲评分
+
+**新建 prompts**:
+- `app/prompts/outline.py` — 大纲生成 prompt(移植自 Node,去掉伏笔指令)
+- `app/prompts/outline_review.py` — 大纲审查 prompt
+
+**前端**:
+- `frontend-next/app/outlines/page.tsx` — 大纲管理页(查看/重生成/审查报告/候选对比)
+- `frontend-next/lib/api/outlines.ts`
+
+**数据库**:3 张新表(outline/review/candidate)
+
+### 4.7 阶段 1A 验收标准
+
+- 单章大纲能赛马生成,达门槛即发布
+- 大纲审查门槛 **8.0**(配置项,阶段 2 升到 8.5)
+- 大纲能被 Writer 引用,正文质量比"无大纲直写"有可感知提升
+- pipeline_run/stage_run 能记录每个大纲候选的生成+评分
+- 跑 5 章连续生成不报错
+
+---
+
+## 5. 阶段 1B 详细设计 — 伏笔闭环
+
+### 5.1 目标
+
+在 1A 大纲闭环基础上,加上伏笔台账 + 伏笔门禁 + 补丁修复,实现 critical_dangling = 0 的硬约束。
+
+### 5.2 ForeshadowingLedgerService(台账读写)
+
+扩展已有的 `ForeshadowingLedgerService.java`(当前只有 dangling 查询,需补全):
+
+```java
+class ForeshadowingLedgerService {
+    // 读
+    Ledger loadLedger(projectId);
+    List<Thread> danglingThreads(projectId, asOfChapter);
+    List<Thread> dueInWindow(projectId, windowStart, windowEnd);  // 滚动窗口用
+
+    // 写(Outliner 钩子调用)
+    String registerThread(ledger, plantedAt, setup, category, priority);
+    void resolveThread(ledger, threadId, resolvedAt, resolution);
+
+    // 全量重建(Audit 调用)
+    Ledger rebuildFromOutlines(projectId);
+
+    // 计算
+    int computeMustResolveBy(plantedAt, totalChapters, category);
+}
 ```
-1. rebuild_ledger():扫全书 novel_outline,对账修正台账
+
+`computeMustResolveBy` 按类别推算:
+- character_internal:planted + 总章数 × 40%
+- plot_mystery:中点(midpoint)之前
+- world_rule:finale 之前(95%)
+- power_system:planted + 总章数 × 60%
+- relationship:planted + 总章数 × 25%
+
+### 5.3 Outliner 集成台账钩子
+
+OutlinerService 生成大纲后,解析 `foreshadowing_field`:
+- `[埋]描述(F00X)` → `registerThread()`
+- `[收]F00X 回收说明` → `resolveThread()`
+
+**强约定**(机器可解析):埋设用 `[埋]` 前缀 + 伏笔 id,回收用 `[收]` 前缀 + 伏笔 id。
+
+### 5.4 ForeshadowingAuditService(伏笔闭环门禁)
+
+#### 5.4.1 触发模式(修复原文档的逻辑矛盾)
+
+原文档 §3.4 写"全量大纲完成后、Writer 前硬门禁",但伪代码在最后一章才 audit,逻辑矛盾。**现明确两种模式,通过配置选择**:
+
+**模式 A:全书大纲先行(`full_book_mode`,适合追求质量的整本生成)**
+```
+Planner
+  ↓
+生成全书大纲(赛马 + 过审)
+  ↓
+ForeshadowingAudit 全量对账 ← 硬门禁在此
+  ↓
+Writer 按章写正文
+```
+规则:`critical_dangling == 0` 才放行 Writer。
+
+**模式 B:滚动窗口(`rolling_mode`,MVP 默认,适合边写边生成)**
+```
+确保 N 到 N+lookahead 章大纲过审
+  ↓
+检查窗口内伏笔风险 ← 门禁在此
+  ↓
+写第 N 章
+  ↓
+窗口前移
+```
+规则:`critical_due_in_window == 0`(只阻断已到期或即将到期的 critical 伏笔,不要求全书)。
+
+**默认 rolling_mode**,配置 `foreshadowing.audit_mode` 切换。两种模式不能混用。
+
+#### 5.4.2 流程(以模式 A 为例)
+```
+1. rebuild_ledger():扫全书 novel_outline,对账修正台账(不依赖 Outliner 实时写入)
 2. compute_dangling():status != resolved AND chapter > must_resolve_by
 3. 对每条 dangling,调 Worker 生成"回收补丁"(指定回收章 + 情节)
 4. apply_patches():把补丁增量写入对应章 novel_outline 的 key_events/foreshadowing_field
@@ -313,7 +584,7 @@ Planner 输出后,Spring Boot 校验:
 6. 重跑 1-2 直到通过或达重试上限(默认 3 轮)
 ```
 
-#### 3.4.3 回收补丁 prompt 核心
+#### 5.4.3 回收补丁 prompt 核心
 ```
 你是伏笔回收专家。以下伏笔在大纲中埋下但未回收,在指定章节插入回收情节,
 不得改动已有主线,只增量补 key_events/foreshadowing_field。
@@ -327,101 +598,77 @@ Planner 输出后,Spring Boot 校验:
 3. 输出 JSON: {thread_id, target_chapter, key_events_addition, foreshadowing_update, resolution_summary}
 ```
 
-#### 3.4.4 门禁规则
-- `critical_dangling > 0`:**阻断 Writer**,要求人工或自动补丁后重审
-- `major_dangling > 3`:阻断
-- `minor_dangling`:仅警告
+#### 5.4.4 门禁规则
+- 模式 A:`critical_dangling > 0` → 阻断 Writer
+- 模式 B:`critical_due_in_window > 0` → 阻断 Writer
+- `major_dangling > 3`(模式 A)/ `major_due_in_window > 3`(模式 B):阻断
+- `minor`:仅警告
 
-### 3.5 AutomationService 改造
+### 5.5 AutomationService 接入(1B 增量)
 
-将 `runPipeline()` 从单 Agent 流水线改为多阶段编排。保留现有 `AiWritingService`/`QualityReviewService`/`DeAiReviewService`/`CommitExtractorService` 的接口,在内部分阶段调用。
+在 1A 基础上插入伏笔门禁:
 
 ```java
-public void runPipeline(jobId, request) {
-    // 阶段0:Planner(可跳过)
-    if (!skipPlanner) plannerService.runOrVerify(projectId);
+for (chapterNo in startNo..endNo) {
+    outlineService.ensureChapterOutlineApproved(projectId, chapterNo);  // 1A
 
-    // 阶段1:大纲提前窗口
-    outlineService.ensureLookahead(projectId, startNo, endNo, lookahead);
-
-    for (chapterNo in startNo..endNo) {
-        if (shouldStop(jobId)) return;
-
-        // 阶段2:确保本章大纲过审(含赛马)
-        outlineService.ensureChapterOutlineApproved(projectId, chapterNo);
-
-        // 阶段3:伏笔门禁(全量大纲就绪后只做单章校验)
-        if (chapterNo == endNo) foreshadowingAuditService.audit(projectId);
-
-        // 阶段4:写正文(复用现有,阶段二会加赛马+增量编辑)
-        writeResponse = aiWritingService.writeChapter(...);
-
-        // 阶段5:质量+去AI化审稿(复用现有)
-        if (!skipReviews) { qualityReview; deAiReview; revise; }
-
-        // 阶段6:Commit(复用现有)
-        if (!skipCommit) { extractCommit; applyCommit; }
-
-        updateJobProgress(jobId, chapterNo);
+    // 1B 新增:伏笔门禁
+    if (!foreshadowingAuditService.passGate(projectId, chapterNo)) {
+        throw new RuntimeException("伏笔门禁未通过,阻断 Writer");
     }
 
-    // 阶段7:整本终审(可选)
-    bookReviewerService.finalReview(projectId);
+    writeResponse = aiWritingService.writeChapter(...);  // 复用现有
+    ...
 }
 ```
 
-### 3.6 阶段一交付清单
+Writer 端增强:注入"本章必须回收的伏笔"到 prompt(移植 Node 的 `_ledger_resolve_directive`)。
 
-**新建 Java 类**:
-- `service/PlannerService.java` — Planner 编排 + 契约校验
-- `service/OutlinerService.java` — 大纲生成 + 赛马 + 台账钩子
-- `service/OutlineReviewerService.java` — 大纲评分 + 本地预检
-- `service/ForeshadowingAuditService.java` — 伏笔闭环门禁 + 补丁
-- `service/OutlineRaceService.java` — 多候选赛马调度
-- `service/ForeshadowingLedgerService.java` — **扩展**(已有,增补登记/回收/dangling 查询 API)
-- `service/BookReviewerService.java` — 整本终审
-- `domain/NovelOutline.java`, `NovelForeshadowingLedger.java`, `NovelGenerationCandidate.java`, `NovelOutlineReview.java`
-- 对应 Repository 4 个
-- `dto/OutlineDto.java`, `OutlineReviewDto.java`, `CandidateDto.java`
+### 5.6 阶段 1B 交付清单
 
-**新建 Worker 任务类型**:
-- `GENERATE_OUTLINE` — 单章大纲生成
-- `REVIEW_OUTLINE` — 大纲评分
+**新建/扩展 Java 类**:
+- `service/ForeshadowingLedgerService.java` — **扩展**(补全登记/回收/重建/due 查询)
+- `service/ForeshadowingAuditService.java` — 门禁 + 补丁
+- `service/ForeshadowingParserService.java` — `[埋]/[收]` 解析
+- `domain/NovelForeshadowingLedger.java`
+- `repository/ForeshadowingLedgerRepository.java`
+
+**改造**:
+- `OutlinerService`:生成后调 ForeshadowingParserService 更新台账
+- `AiWritingService`:Writer prompt 注入本章应回收伏笔
+- `AutomationService`:插入伏笔门禁
+
+**新建 Worker 任务**:
 - `GENERATE_FORESHADOWING_PATCH` — 伏笔补丁
-- `RUN_PLANNER` — 世界观/角色生成
-- `BOOK_FINAL_REVIEW` — 整本终审
 
 **新建 prompts**:
-- `app/prompts/outline.py` — 大纲生成 prompt(移植自 Node)
-- `app/prompts/outline_review.py` — 大纲审查 prompt
-- `app/prompts/foreshadowing_patch.py` — 伏笔补丁 prompt
-- `app/prompts/planner.py` — 世界观/角色生成 prompt
-- `app/prompts/book_review.py` — 整本终审 prompt
+- `app/prompts/foreshadowing_patch.py`
 
-**前端**:
-- `frontend-next/app/outlines/page.tsx` — 大纲管理页(查看/重生成/审查报告)
-- `frontend-next/lib/api/outlines.ts`
+**数据库**:`novel_foreshadowing_ledger` 表
 
-**数据库**:
-- 4 张新表 + 索引(Flyway migration)
+### 5.7 阶段 1B 验收标准
 
-### 3.7 阶段一验收标准
-
-- 能从 `premise.txt` 跑通 Planner → Outliner → OutlineReviewer → ForeshadowingAudit 全链路
-- 大纲审查门槛 8.5,多候选赛马至少 1 个达 8.5 即发布
-- 伏笔台账能登记/回收,门禁阻断 critical_dangling
-- Automation 流水线改造完成,跑 5 章连续生成不报错
-- 整本终审分 ≥ 7.5
-
-**说明**:阶段一交付的是"结构正确性"(大纲闭环 + 伏笔无悬空),整本终审的失分主要转移到正文 AI 味问题。阶段二去 AI 化增强后,整本终审分会从 7.5 提升到 8.5+。两个阶段的验收口径互补,不重复。
+- Outliner 生成的大纲能用 `[埋]/[收]` 约定正确更新台账
+- Audit 能从全书大纲全量重建台账(不依赖 Outliner 实时写入)
+- 模式 A:critical_dangling == 0 才放行 Writer
+- 模式 B:窗口内 critical 到期伏笔必须安排回收
+- 补丁能正确增量写入大纲,不破坏主线
+- 跑 5 章连续生成,伏笔台账与大纲一致
 
 ---
 
-## 4. 阶段二详细设计 — 去 AI 化增强
+## 6. 阶段 1 总验收(1A + 1B 合并后)
 
-### 4.1 AI 味本地检测器(Java 重写)
+- 整本终审分(BookReviewer)**≥ 7.5**,定位为**观察指标非硬门禁**
+- 说明:阶段 1 交付的是"结构正确性"(大纲闭环 + 伏笔无悬空),整本终审失分主要转移到正文 AI 味问题,留给阶段 2 解决。阶段 2 完成后整本终审分会到 8.5+。
 
-#### 4.1.1 移植 Node `ai_flavor_detector.py`
+---
+
+## 7. 阶段 2 详细设计 — 去 AI 化增强
+
+### 7.1 AI 味本地检测器(Java 重写)
+
+#### 7.1.1 移植 Node `ai_flavor_detector.py`
 
 `backend-springboot/.../service/AiFlavorDetector.java`(确定性,不耗 API)。
 
@@ -442,57 +689,92 @@ public void runPipeline(jobId, request) {
 | `essay_connective` | "毫无疑问/众所周知/总而言之/不得不说" | ≥1 → major |
 | `sentence_uniformity` | 句长方差过低 | → minor |
 
-综合 `ai_flavor_score = 10 - 加权扣分`。
+#### 7.1.2 输出结构(直接移植 Node,不改主结构)
 
-#### 4.1.2 词表可配
+```json
+{
+  "ai_flavor_score": 7.2,
+  "issues": [
+    {
+      "type": "summary_ending",
+      "severity": "major",
+      "location": "章末",
+      "evidence": "原句匹配:故事才刚刚开始",
+      "suggestion": "章末改成未解决动作或具体威胁"
+    }
+  ],
+  "metrics": {
+    "parallel_density": 0.8,
+    "paragraph_length_variance": 0.3,
+    "penalties": {
+      "summary_ending": 1.0,
+      "micro_expression_cliche": 0.6
+    }
+  }
+}
+```
+
+`ai_flavor_score = 10 - sum(penalties)`。`metrics.penalties` 子字段记录每类扣分,满足可解释性需求(回应审查建议但不改主结构,避免与 Node 不一致带来的回归风险)。
+
+#### 7.1.3 词表可配
 `AiFlavorLexicon` 类加载 `ai_flavor_lexicon.json`,支持项目级覆盖(`projects/<id>/ai_flavor_lexicon.json`),适配不同题材。
 
-#### 4.1.3 集成点
+#### 7.1.4 集成点
 - Reviewer 调 LLM 前先跑本地检测,结果作为 `local_analysis.ai_flavor_detection` 注入 prompt
-- 若 `ai_flavor_score < 7`,Reviewer 的 verdict 不得为"通过"
+- 若 `ai_flavor_score < ai_flavor_min_score`(配置,默认 7),Reviewer 的 verdict 不得为"通过"
 - Writer 重写分支根据检测结果生成针对性去AI化指令
 
-### 4.2 增量编辑(edit ops)
+### 7.2 增量编辑(edit ops)
 
-#### 4.2.1 移植 Node `edit_diff.py`
+#### 7.2.1 移植 Node `edit_diff.py`
 
 `backend-springboot/.../service/EditDiffService.java`:
 - `parseEditOps(rawJson)`:解析 reviewer 输出的 edit ops
 - `applyTextEdits(oldText, edits)`:应用 replace/insert/delete
-- `similarity(old, new)`:计算保留比例
+- `similarity(old, new)`:计算全文保留比例
 - `checkPreservedRatio`:防止模型违反"局部修改"约定变成全文重写
 
-#### 4.2.2 应用规则
+#### 7.2.2 应用规则
 - reviewer 给出 edits → Writer 优先走增量编辑(而非全文重写)
-- 保留比例 < 0.45 且 edits ≤ 2:疑似全文重写,回退
+- 全文保留比例 < 0.45 且 edits ≤ 2:疑似全文重写,回退
 - 字数不足:回退全文重写
 - 增量编辑后跑一次 AI 味复检,若分数下降且原文 ≥ 6.0:回退保留原文
 
-### 4.2.3 数据库
+#### 7.2.3 辅助告警指标(轻量统计,不作硬回退)
+
+审查者担心"整体 similarity 还行但关键段落改坏"。经评估:对网络小说几千字章节,全文 similarity 0.45 + edits ≤ 2 的双重约束已能可靠拦截"伪局部修改"(Node 实测整本 8.5 分验证)。但补充以下轻量统计指标写入 `edit_ops_applied`,作辅助告警(触发时记日志,不阻断):
+
+- `changed_paragraph_ratio`:被修改段落占比
+- `deleted_paragraph_count`:被删除段落数
+- `length_delta_ratio`:字数变化比例
+
+**不做段落级/句子级 diff 对齐**:中文分句、段落边界、对齐算法的工程复杂度远大于收益。若辅助指标告警频繁,再升级。
+
+#### 7.2.4 数据库
 - `novel_chapter_version.edit_ops_applied JSONB`(已有微调)
-- 记录每轮增量编辑的 ops + 保留比例 + 复检分数
+- 记录每轮增量编辑的 ops + 全文保留比例 + 辅助指标 + 复检分数
 
-### 4.3 正文多候选赛马(draft_race)
+### 7.3 正文多候选赛马(draft_race)
 
-#### 4.3.1 流程
+#### 7.3.1 流程
 - 同一章并发 N=3 个 Writer 候选
 - 每个候选立即调 Reviewer 评分
-- 任一候选达 8.5 + 本地 AI 味 ≥ 7:发布到 `novel_chapter_version`,停止其他候选
+- 任一候选达 `draft_pass_score`(配置)+ 本地 AI 味 ≥ `ai_flavor_min_score`:发布到 `novel_chapter_version`,停止其他候选
 - 全部失败:取最高分候选的审查反馈,进入下一轮
 - 重写优先走增量编辑;增量编辑失败再全文重写
 
-#### 4.3.2 配置
+#### 7.3.2 配置
 - `draft_race.enabled`(默认 true)
 - `draft_race.candidates`(默认 3)
 - `draft_race.max_workers`(默认 3)
 - `draft_race.stop_on_first_pass`(默认 true)
 
-### 4.4 去AI化专项重写分支
+### 7.4 去AI化专项重写分支
 
-#### 4.4.1 触发条件
-Reviewer 的 `scores.ai_flavor < 7` 或本地检测 `ai_flavor_score < 7`。
+#### 7.4.1 触发条件
+Reviewer 的 `scores.ai_flavor < ai_flavor_min_score` 或本地检测 `ai_flavor_score < ai_flavor_min_score`。
 
-#### 4.4.2 专用 prompt(移植 Node `_deai_rewrite_directives`)
+#### 7.4.2 专用 prompt(移植 Node `_deai_rewrite_directives`)
 根据检测结果生成针对性指令:
 - `parallel_sentiment` → 打破排比工整,改长短句交替 + 具体动作
 - `summary_ending` → 章末禁总结性收尾,必须未解决问题/突然威胁
@@ -500,13 +782,29 @@ Reviewer 的 `scores.ai_flavor < 7` 或本地检测 `ai_flavor_score < 7`。
 - `micro_expression_cliche` → 删套路微表情,用动作外化情绪
 - ... (12 类对应 12 条指令)
 
-### 4.5 阶段二交付清单
+### 7.5 门槛配置化(回应审查:不写死 8.5)
+
+```yaml
+novel:
+  gate:
+    outline-pass-score: 8.0      # 阶段 1A;阶段 2 升到 8.5
+    draft-pass-score: 8.0        # 阶段 1A;阶段 2 升到 8.5
+    book-final-score: 7.5        # 阶段 1 观察指标;阶段 2 升到 8.5
+    ai-flavor-min-score: 7.0
+    max-outline-rounds: 3
+    max-draft-rounds: 3
+```
+
+阶段 1A/1B 用 8.0 门槛(调试期现实),阶段 2 提升到 8.5。不同题材/模型差异大,配置化避免硬编码。
+
+### 7.6 阶段 2 交付清单
 
 **新建 Java 类**:
 - `service/AiFlavorDetector.java` — 本地确定性检测
 - `service/EditDiffService.java` — 增量编辑算法
 - `service/DraftRaceService.java` — 正文赛马调度
 - `config/AiFlavorLexicon.java` — 词表加载
+- `config/NovelGateProperties.java` — 门槛配置
 - `resources/ai_flavor_lexicon.json` — 默认词表
 
 **改造**:
@@ -520,21 +818,21 @@ Reviewer 的 `scores.ai_flavor < 7` 或本地检测 `ai_flavor_score < 7`。
 **prompts**:
 - `app/prompts/revision.py`(已有,增强去AI化指令)
 
-### 4.6 阶段二验收标准
+### 7.7 阶段 2 验收标准
 
-- 本地 AI 味检测器对 5 章样本检测,与 Node 输出一致(回归测试)
-- 增量编辑保留比例 ≥ 0.6 的章节占 80%+
+- 本地 AI 味检测器对 5 章样本检测,与 Node 输出一致(回归测试,golden case)
+- 增量编辑全文保留比例 ≥ 0.6 的章节占 80%+
 - 正文赛马至少 1 个候选达 8.5 + AI 味 ≥ 7
-- 整本终审分 ≥ 8.5
+- 整本终审分 ≥ 8.5(此时 book-final-score 配置升到 8.5,变为硬门禁)
 - 单章平均生成成本不增加超过 30%(本地预筛省下 LLM 调用)
 
 ---
 
-## 5. 阶段三详细设计 — 稳定运行
+## 8. 阶段 3 详细设计 — 稳定运行
 
-### 5.1 auto_batch 看护(Java 重写)
+### 8.1 auto_batch 看护(Java 重写)
 
-#### 5.1.1 移植 `scripts/auto_batch.py`
+#### 8.1.1 移植 `scripts/auto_batch.py`
 
 `backend-springboot/.../service/BatchWatchdogService.java`:
 - 启动批量任务并实时监控
@@ -542,11 +840,11 @@ Reviewer 的 `scores.ai_flavor < 7` 或本地检测 `ai_flavor_score < 7`。
 - 每次重启前清空项目脏数据(可选)
 - 限制连续重启次数(默认 3),防止无限循环
 
-#### 5.1.2 卡章检测
-- 监控 job 进度,STUCK_MINUTES(默认 20)无推进视为卡章
+#### 8.1.2 卡章检测
+- 监控 pipeline_run 进度,STUCK_MINUTES(默认 20)无推进视为卡章
 - 卡章触发:重启 Worker + 清理当前章状态 + 重试
 
-#### 5.1.3 错误分类
+#### 8.1.3 错误分类
 | error_type | 处理 |
 |---|---|
 | `timeout` | 重启容器 + 重试(transient) |
@@ -555,54 +853,54 @@ Reviewer 的 `scores.ai_flavor < 7` 或本地检测 `ai_flavor_score < 7`。
 | `stuck` | 清理 + 重启 |
 | `unknown_failure` | 记录后退出,等人工 |
 
-### 5.2 断点续传增强
+### 8.2 断点续传增强
 
-#### 5.2.1 现状
-已有 `JobRecoveryConfig.java`(应用启动时恢复未完成 job)。
+#### 8.2.1 现状
+阶段 0 已建立 CheckpointService(阶段级断点:planner_done/outline_approved/foreshadowing_audited/draft_done/commit_applied)。阶段 3 在此基础上增强长跑恢复。
 
-#### 5.2.2 增强
-- 每个 stage 完成后写检查点到 `novel_task.task_stage`
-- 重启后从最近检查点恢复,不重做已完成阶段
+#### 8.2.2 增强
+- 重启后从最近 checkpoint 恢复,不重做已完成阶段
 - 大纲/正文/commit 三个阶段独立可恢复
+- 配合 BatchWatchdog:进程异常退出后,重启自动 resume 而非从头开始
 
-### 5.3 企业微信推送
+### 8.3 企业微信推送
 
-#### 5.3.1 移植 `push_notifier.py`
+#### 8.3.1 移植 `push_notifier.py`
 - `WeChatPushService.java`:统一进度格式
 - 推送内容:大纲进度/初稿进度/字数/审查/终稿/活跃进程/预计剩余
 - 推送频率可配(默认 120s)
 - 单例 lock 防重复推送
 
-#### 5.3.2 配置
+#### 8.3.2 配置
 - `novel_project.webhook_url`
 - 或环境变量 `NOVEL_WEBHOOK_URL`
 - 不硬编码到通用代码
 
-### 5.4 watchdog 监控
+### 8.4 watchdog 监控
 
-#### 5.4.1 移植 `gate_watchdog.py`
+#### 8.4.1 移植 `gate_watchdog.py`
 - `GateWatchdogService.java`:只读监控大纲/正文 lane
 - 发现 lane 停止或同章连续无推进 → 推送告警
 - 跨进程单例(用 Redis lock)
 
-### 5.5 阶段三交付清单
+### 8.5 阶段 3 交付清单
 
 **新建 Java 类**:
 - `service/BatchWatchdogService.java` — auto_batch 看护
 - `service/WeChatPushService.java` — 企业微信推送
 - `service/GateWatchdogService.java` — 质量门监控
-- `service/CheckpointService.java` — 断点续传检查点
 - `dto/WeChatPushPayload.java`
+- (CheckpointService 在阶段 0 已建,此处增强长跑恢复逻辑)
 
 **改造**:
-- `JobRecoveryConfig`:集成 checkpoint
-- `AutomationService`:每个 stage 写 checkpoint
+- `JobRecoveryConfig`:集成 BatchWatchdog,异常退出自动 resume
+- `AutomationService`:复用阶段 0 的 checkpoint
 
 **前端**:
 - `frontend-next/app/automation/page.tsx`:增加看护配置面板(重启次数/卡章阈值/webhook)
 - `frontend-next/lib/api/automation.ts`:增加 watchdog 控制接口
 
-### 5.6 阶段三验收标准
+### 8.6 阶段 3 验收标准
 
 - BatchWatchdog 能检测卡章并自动恢复(模拟 timeout 测试)
 - 断点续传:杀掉 backend 进程后重启,从最近 checkpoint 恢复
@@ -611,24 +909,24 @@ Reviewer 的 `scores.ai_flavor < 7` 或本地检测 `ai_flavor_score < 7`。
 
 ---
 
-## 6. Node 退役计划
+## 9. Node 退役计划
 
-### 6.1 退役触发条件
-阶段一/二/三全部交付且通过验收后。
+### 9.1 退役触发条件
+阶段 0/1A/1B/2/3 全部交付且通过验收后。
 
-### 6.2 退役步骤
+### 9.2 退役步骤
 1. **算法对齐验证**:每个移植的算法,用相同输入跑 Node 和 Java 版本,输出一致(允许浮点误差)
 2. **回归测试**:用 novels14 等价项目在 Java 版本上跑完整本,分数不低于 Node 版本
 3. **Node 归档**:`Node/` 移到 `archive/Node-legacy/`,README 标注"已退役,能力迁移至 backend-springboot"
 4. **文档更新**:plan 文档标注"实现状态:已完成"
 
-### 6.3 不立即删除的原因
+### 9.3 不立即删除的原因
 - 留作算法参考和回归对比基线
 - 至少保留一个版本周期
 
 ---
 
-## 7. 风险与缓解
+## 10. 风险与缓解
 
 | 风险 | 缓解 |
 |---|---|
@@ -642,46 +940,65 @@ Reviewer 的 `scores.ai_flavor < 7` 或本地检测 `ai_flavor_score < 7`。
 
 ---
 
-## 8. 不做的事(YAGNI)
+## 11. 不做的事(YAGNI)
 
-- **不做** MCP Server(plan 文档提到,但本次聚焦三件套内部闭环,MCP 留待未来 Agent 集成阶段)
+- **不做** MCP Server:plan 文档提到 MCP,但本次聚焦三件套内部闭环。MCP 文档作为外部 Agent 接入层的设计已完成保留,待三阶段稳定后再接入(避免与"已实现 MCP 文档"冲突 — 当前目标是自动化生产流水线,不是让 Claude Code/OpenClaw 操作系统)
 - **不做** pgvector 向量检索增强(现有全文检索够用,向量检索留待 1000 万字优化阶段)
 - **不做** 多模型调度(先用单一模型跑通,多模型留待平台化阶段)
 - **不做** 复杂知识图谱/读者期待系统/人物关系图谱(plan 文档标注"第二阶段",本次不涉及)
 - **不做** Tauri 桌面端/多用户权限/团队协作(plan 文档标注"后期")
 - **不做** Node 的媒体生成(封面/视频/主题歌)— 超出本次核心范围
+- **不做** 独立的 `novel_prompt_template` 表:prompt 版本管理有价值,但阶段一就上完整 prompt 表+版本控制+灰度切换属于过早优化。**改用**:文件系统管理 prompts(ai-worker 已是 .py 文件),`novel_ai_job.prompt_code + prompt_version`(从文件 hash 推导)保证可追溯。专门的 prompt_template 表留待后续
+- **不做** 全量 `novel_state_change_log` 状态变更审计表:全部状态变更都记录会数据爆炸(每章 commit 就有角色/伏笔/任务多个状态变更)。**改用**:commit 应用时写一份变更摘要到 `chapter_commit.commit_json`(现有机制),如后续确实需要审计回滚再单独设计
+- **不做** 段落级/句子级 diff 对齐算法:工程复杂度远大于收益,Node 实测整本 8.5 分已验证全文 similarity 0.45 + edits ≤ 2 足够。补充轻量统计指标作辅助告警(见 §7.2.3)
 
 ---
 
-## 9. 实施顺序总览
+## 12. 实施顺序总览
 
 ```
-阶段一(大纲层 + 门禁) ──┐
-  1. 数据库 4 张新表 + migration
-  2. Planner + 契约校验
-  3. Outliner + 赛马 + 台账钩子
-  4. OutlineReviewer + 本地预检
-  5. ForeshadowingAudit 门禁
-  6. AutomationService 改造
-  7. BookReviewer 整本终审
-  8. 前端大纲管理页
-  9. 联调验收
+阶段 0(运行基础设施) ──┐
+  1. 3 张运维表(pipeline_run/stage_run/ai_job)
+  2. PipelineRunService
+  3. CheckpointService(阶段级断点)
+  4. AiJobRecorder(LLM 调用记录)
+  5. JobService 改造(Redis 队列 + 持久化审计)
                           │
-阶段二(去 AI 化增强) ────┤
-  1. AiFlavorDetector 本地检测
+阶段 1A(大纲基础闭环) ──┤
+  1. 3 张表(outline/outline_review/candidate)
+  2. OutlinerService + outline_race
+  3. OutlineReviewerService + 本地预检
+  4. OutlineMemoryService(前序摘要)
+  5. Writer 读取大纲写正文
+  6. Automation 插入 ensureChapterOutlineApproved
+  7. 前端大纲管理页
+  8. 联调验收(门槛 8.0)
+                          │
+阶段 1B(伏笔闭环) ──────┤
+  1. novel_foreshadowing_ledger 表
+  2. ForeshadowingLedgerService 扩展
+  3. [埋]/[收] 解析
+  4. ForeshadowingAuditService(模式 A/B)
+  5. 伏笔补丁生成 + 应用
+  6. Outliner 台账钩子
+  7. Writer prompt 注入应回收伏笔
+  8. 联调验收
+                          │
+阶段 2(去 AI 化增强) ──┤
+  1. AiFlavorDetector 本地检测(门槛升到 8.5)
   2. EditDiffService 增量编辑
   3. DraftRaceService 正文赛马
   4. 去AI化专项重写分支
   5. QualityReview/AiWriting 集成
-  6. 联调验收
+  6. 联调验收(整本终审 ≥ 8.5)
                           │
-阶段三(稳定运行) ────────┘
+阶段 3(稳定运行) ──────┘
   1. BatchWatchdog 看护
-  2. Checkpoint 断点续传
+  2. Checkpoint 增强(阶段 0 已有基础)
   3. WeChatPush 推送
   4. GateWatchdog 监控
   5. 前端控制面板
-  6. 长跑验收
+  6. 长跑验收(100/1000 章)
   7. Node 退役
 ```
 
@@ -690,7 +1007,7 @@ Reviewer 的 `scores.ai_flavor < 7` 或本地检测 `ai_flavor_score < 7`。
 
 ---
 
-## 10. 成功定义
+## 13. 成功定义
 
 整套系统交付完成后,应能:
 
