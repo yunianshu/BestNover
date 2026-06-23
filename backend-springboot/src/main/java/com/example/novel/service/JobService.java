@@ -19,6 +19,7 @@ public class JobService {
 
     private final RedisTemplate<String, String> redisTemplate;
     private final ObjectMapper objectMapper;
+    private final PipelineRunService pipelineRunService;
 
     private static final String JOB_KEY_PREFIX = "novel:jobs:";
     private static final String JOB_QUEUE = "novel:jobs:queue";
@@ -44,6 +45,23 @@ public class JobService {
         String key = JOB_KEY_PREFIX + jobId;
         redisTemplate.opsForHash().putAll(key, job);
         redisTemplate.opsForList().leftPush(JOB_QUEUE, jobId);
+
+        // Phase 0: 同步建 pipeline_run 持久化记录(与 Redis 队列互补)
+        try {
+            Object pid = payload.get("projectId");
+            Long projectId = pid instanceof Number n ? n.longValue()
+                    : pid != null ? Long.valueOf(pid.toString()) : null;
+            if (projectId != null) {
+                Integer startNo = payload.get("startChapterNo") instanceof Number s ? s.intValue() : null;
+                Integer count = payload.get("chapterCount") instanceof Number c ? c.intValue() : null;
+                Integer endNo = count != null && startNo != null ? startNo + count - 1 : startNo;
+                Long runId = pipelineRunService.startRun(projectId, type, startNo, endNo, null);
+                redisTemplate.opsForHash().put(key, "pipelineRunId", String.valueOf(runId));
+            }
+        } catch (Exception e) {
+            log.warn("Failed to create pipeline_run for job {}: {}", jobId, e.getMessage());
+        }
+
         log.info("Created job {} type {}", jobId, type);
         return jobId;
     }

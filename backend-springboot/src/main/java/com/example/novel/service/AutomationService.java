@@ -31,13 +31,24 @@ public class AutomationService {
     private final ChapterVersionRepository chapterVersionRepository;
     private final JobService jobService;
     private final AiWorkerClient aiWorkerClient;
+    private final PipelineRunService pipelineRunService;
+    private final CheckpointService checkpointService;
 
     private final ConcurrentHashMap<String, AtomicBoolean> stopFlags = new ConcurrentHashMap<>();
 
     public String startAutomation(AutomationRequest request) {
         String jobId = createAutomationJob(request);
         log.info("Starting automation job {} for project {}", jobId, request.getProjectId());
-        CompletableFuture.runAsync(() -> runPipeline(jobId, request));
+        // 从 Redis 读 JobService.createJob 同步写入的 pipelineRunId
+        Long runId = null;
+        try {
+            Object rid = jobService.getJob(jobId).get("pipelineRunId");
+            if (rid != null) runId = Long.valueOf(rid.toString());
+        } catch (Exception e) {
+            log.warn("Failed to read pipelineRunId for job {}: {}", jobId, e.getMessage());
+        }
+        final Long pipelineRunId = runId;
+        CompletableFuture.runAsync(() -> runPipeline(jobId, pipelineRunId, request));
         return jobId;
     }
 
@@ -53,7 +64,7 @@ public class AutomationService {
         return jobService.createJob("AUTOMATION", payload);
     }
 
-    private void runPipeline(String jobId, AutomationRequest request) {
+    private void runPipeline(String jobId, Long runId, AutomationRequest request) {
         int startChapterNo = request.getStartChapterNo() != null ? request.getStartChapterNo() : 1;
         int chapterCount = request.getChapterCount() != null ? request.getChapterCount() : 1;
         int endChapterNo = startChapterNo + chapterCount - 1;
@@ -68,6 +79,7 @@ public class AutomationService {
         for (int chapterNo = startChapterNo; chapterNo <= endChapterNo; chapterNo++) {
             if (shouldStop(jobId)) {
                 log.info("Automation job {} stopped by user", jobId);
+                if (runId != null) pipelineRunService.stopRun(runId);
                 jobService.setJobStatus(jobId, "stopped", "任务已停止", chapterNo, chapterCount, chapterNo - startChapterNo, null);
                 return;
             }
@@ -92,6 +104,10 @@ public class AutomationService {
             log.info("Automation job {}: generating chapter {}", jobId, chapterNo);
 
             try {
+            // Phase 0: DRAFT 阶段 stage 记录
+            Long draftStageRunId = runId != null
+                    ? pipelineRunService.startStage(runId, request.getProjectId(), chapterNo, "DRAFT") : null;
+
             AiWriteChapterResponse writeResponse = null;
             int maxRetries = 3;
             Exception lastWriteError = null;
@@ -119,7 +135,13 @@ public class AutomationService {
                 }
             }
             if (writeResponse == null) {
+                if (draftStageRunId != null) pipelineRunService.failStage(draftStageRunId, "章节生成失败,已重试 " + maxRetries + " 次");
                 throw new RuntimeException("章节生成失败，已重试 " + maxRetries + " 次", lastWriteError);
+            }
+            if (draftStageRunId != null) {
+                pipelineRunService.completeStage(draftStageRunId,
+                    String.format("{\"chapterId\":%d,\"versionId\":%d}",
+                            writeResponse.getChapterId(), writeResponse.getVersionId()));
             }
             Long chapterId = writeResponse.getChapterId();
             Long versionId = writeResponse.getVersionId();
@@ -167,10 +189,15 @@ public class AutomationService {
                 }
 
                 if (!skipCommit) {
+                    Long commitStageRunId = runId != null
+                            ? pipelineRunService.startStage(runId, request.getProjectId(), chapterNo, "COMMIT_APPLY") : null;
                     com.example.novel.domain.ChapterCommit commit = commitExtractorService.extractCommit(chapterId, versionId);
                     log.info("Automation job {}: commit extracted for chapter {}", jobId, chapterNo);
 
                     chapterCommitService.applyCommit(commit.getId());
+                    if (commitStageRunId != null) {
+                        pipelineRunService.completeStage(commitStageRunId, "{\"commitId\":" + commit.getId() + "}");
+                    }
                     log.info("Automation job {}: commit applied for chapter {}", jobId, chapterNo);
                 }
 
@@ -179,6 +206,7 @@ public class AutomationService {
                     chapterNo, chapterCount, completedChapters + 1, null);
             } catch (Exception e) {
                 log.error("Automation job {}: failed at chapter {}", jobId, chapterNo, e);
+                if (runId != null) pipelineRunService.failRun(runId, "第 " + chapterNo + " 章失败: " + e.getMessage());
                 jobService.setJobStatus(jobId, "failed",
                     "第 " + chapterNo + " 章失败: " + e.getMessage(),
                     chapterNo, chapterCount, chapterNo - startChapterNo, chapterNo);
@@ -187,6 +215,7 @@ public class AutomationService {
         }
 
         log.info("Automation job {}: all {} chapters completed", jobId, chapterCount);
+        if (runId != null) pipelineRunService.completeRun(runId);
         jobService.setJobStatus(jobId, "success", "自动化任务完成",
             endChapterNo, chapterCount, chapterCount, null);
     }
