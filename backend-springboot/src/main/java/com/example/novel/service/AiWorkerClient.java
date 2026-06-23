@@ -92,6 +92,25 @@ public class AiWorkerClient {
         ));
     }
 
+    /** Phase 1A: 同步生成单章大纲。 */
+    public Map<String, Object> syncGenerateOutline(String context, Integer chapterNo, String prevSummaries, String feedback) {
+        java.util.Map<String, Object> body = new java.util.HashMap<>();
+        body.put("context", context != null ? context : "");
+        body.put("chapterNo", chapterNo != null ? chapterNo : 1);
+        body.put("prevSummaries", prevSummaries != null ? prevSummaries : "");
+        body.put("feedback", feedback != null ? feedback : "");
+        return post("/sync/generate-outline", body);
+    }
+
+    /** Phase 1A: 同步审查单章大纲。 */
+    public Map<String, Object> syncReviewOutline(String context, String outlineJson, double passScore) {
+        java.util.Map<String, Object> body = new java.util.HashMap<>();
+        body.put("context", context != null ? context : "");
+        body.put("outlineJson", outlineJson != null ? outlineJson : "{}");
+        body.put("passScore", passScore);
+        return post("/sync/review-outline", body);
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> post(String path, Map<String, Object> body) {
         String url = aiWorkerConfig.getBaseUrl() + path;

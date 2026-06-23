@@ -24,6 +24,8 @@ from app.llm.client import LLMClient
 from app.models import JobStatus
 from app.prompts.chapter import CHAPTER_GENERATION_PROMPT
 from app.prompts.commit import CHAPTER_COMMIT_SCHEMA
+from app.prompts.outline import OUTLINE_GENERATION_PROMPT
+from app.prompts.outline_review import OUTLINE_REVIEW_PROMPT
 from app.prompts.revision import CHAPTER_REVISION_PROMPT, DEAI_REVISION_PROMPT
 from app.reviewers.deai_reviewer import review_deai
 from app.reviewers.quality_reviewer import review_quality
@@ -101,6 +103,19 @@ class SyncReviseRequest(BaseModel):
 class SyncExtractCommitRequest(BaseModel):
     content: str
     chapterNo: int | None = None
+
+
+class SyncOutlineRequest(BaseModel):
+    context: str  # 世界观+角色+premise 拼接的上下文
+    chapterNo: int
+    prevSummaries: str = ""  # 前序大纲摘要
+    feedback: str = ""  # 上一轮赛马反馈
+
+
+class SyncOutlineReviewRequest(BaseModel):
+    context: str
+    outlineJson: str  # 待审查大纲 JSON 文本
+    passScore: float = 8.0
 
 
 @app.get("/health")
@@ -314,6 +329,75 @@ async def sync_extract_commit(req: SyncExtractCommitRequest):
         commit = fallback_extract_commit(req.content, req.chapterNo)
         return commit.model_dump()
 
+
+@app.post("/sync/generate-outline")
+async def sync_generate_outline(req: SyncOutlineRequest):
+    """生成单章大纲。返回大纲 JSON 文本(outline_text)与解析后的结构(parse_json 失败时为 null)。"""
+    if not _api_key_available():
+        raise RuntimeError("AI Worker API Key 不可用,无法生成大纲")
+
+    feedback_section = ""
+    if req.feedback.strip():
+        feedback_section = "\n## 上一轮审查反馈(本轮必须改进)\n" + req.feedback
+
+    prompt = OUTLINE_GENERATION_PROMPT.format(
+        context=req.context or "（上下文为空）",
+        prev_summaries=req.prevSummaries or "（首章,无前序）",
+        chapter_no=req.chapterNo,
+        feedback_section=feedback_section,
+    )
+    messages = [
+        {"role": "system", "content": "你是资深长篇网络小说结构编辑,只输出合法 JSON。"},
+        {"role": "user", "content": prompt},
+    ]
+
+    try:
+        raw_text = await llm_client.chat(messages, json_mode=True, temperature=0.5, max_tokens=3000)
+    except Exception as e:
+        logger.warning("Generate outline LLM call failed: %s", e)
+        raise RuntimeError(f"大纲生成 LLM 调用失败: {e}")
+
+    parsed = None
+    try:
+        parsed = parse_json(raw_text)
+    except Exception as e:
+        logger.warning("Outline JSON parse failed (will return raw): %s", e)
+
+    return {"outline_text": raw_text, "parsed": parsed}
+
+
+@app.post("/sync/review-outline")
+async def sync_review_outline(req: SyncOutlineReviewRequest):
+    """审查单章大纲,返回结构化评分 JSON。"""
+    if not _api_key_available():
+        raise RuntimeError("AI Worker API Key 不可用,无法审查大纲")
+
+    prompt = OUTLINE_REVIEW_PROMPT.format(
+        context=req.context or "（上下文为空）",
+        outline_json=req.outlineJson or "{}",
+        pass_score=req.passScore,
+    )
+    messages = [
+        {"role": "system", "content": "你是苛刻的长篇小说结构编辑,只输出合法 JSON。"},
+        {"role": "user", "content": prompt},
+    ]
+
+    try:
+        raw_text = await llm_client.chat(messages, json_mode=True, temperature=0.3, max_tokens=1500)
+    except Exception as e:
+        logger.warning("Review outline LLM call failed: %s", e)
+        raise RuntimeError(f"大纲审查 LLM 调用失败: {e}")
+
+    parsed = None
+    try:
+        parsed = parse_json(raw_text)
+    except Exception as e:
+        logger.warning("Outline review JSON parse failed: %s", e)
+
+    if not isinstance(parsed, dict):
+        # 解析失败兜底:返回低分标记,由后端判 invalid
+        return {"overall_score": None, "verdict": "需修改", "summary": "审查 JSON 解析失败", "raw": raw_text}
+    return parsed
 
 
 @app.get("/local-models")
