@@ -260,19 +260,29 @@ async def sync_revise_chapter(req: SyncReviseRequest):
         {"role": "system", "content": "你是专业小说修订编辑。"},
         {"role": "user", "content": prompt},
     ]
-    text = await llm_client.chat(messages, json_mode=False, temperature=0.5, max_tokens=12000)
-    content = text.strip()
-    if content.startswith("```"):
-        import re
-        content = re.sub(r"^```(?:markdown)?\s*", "", content)
-        content = re.sub(r"\s*```$", "", content)
-        content = content.strip()
+    last_error = None
+    for attempt in range(2):
+        text = await llm_client.chat(messages, json_mode=False, temperature=0.5, max_tokens=12000)
+        content = text.strip()
+        if content.startswith("```"):
+            import re
+            content = re.sub(r"^```(?:markdown)?\s*", "", content)
+            content = re.sub(r"\s*```$", "", content)
+            content = content.strip()
 
-    chinese_chars = _count_chinese_chars(content)
-    if chinese_chars < 3000:
-        raise ValueError(f"修订后字数不足：仅 {chinese_chars} 个汉字，要求至少 3000 字")
+        chinese_chars = _count_chinese_chars(content)
+        if chinese_chars >= 3000:
+            return {"content": content}
 
-    return {"content": content}
+        last_error = ValueError(f"修订后字数不足：仅 {chinese_chars} 个汉字，要求至少 3000 字")
+        logger.warning("Revise chapter attempt %d too short (%d chars), retrying with expansion instruction", attempt + 1, chinese_chars)
+        messages.append({"role": "assistant", "content": content})
+        messages.append({
+            "role": "user",
+            "content": f"当前修订后正文仅 {chinese_chars} 个汉字，不足 3000 字。请在保留已有修改的基础上，扩展场景描写、对话、心理活动与环境渲染，使汉字数达到 3500 以上，然后重新输出完整正文。"
+        })
+
+    raise last_error
 
 
 @app.post("/sync/extract-commit")
