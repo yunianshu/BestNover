@@ -96,6 +96,11 @@ public class PipelineRunService {
         log.warn("StageRun failed: id={}, stage={}, error={}", stageRunId, stageRun.getStage(), errorMessage);
     }
 
+    /**
+     * 标记 run 成功。用 ifPresent(而非 orElseThrow)是有意为之:run 可能因并发或
+     * 外部干预已不存在,此时静默忽略比抛异常更符合"运维底座容错"的定位。
+     * 对比之下,stage 级方法用 orElseThrow,因为 stage 由本服务创建,缺失意味着 bug。
+     */
     @Transactional
     public void completeRun(Long runId) {
         runRepository.findById(runId).ifPresent(run -> {

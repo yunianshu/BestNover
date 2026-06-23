@@ -16,6 +16,9 @@ public class AiJobDto {
     private String modelName;
     private String promptCode;
     private String promptVersion;
+    private String inputJson;
+    private String outputText;
+    private String parsedJson;
     private String status;
     private String errorMessage;
     private Integer tokenInput;
@@ -35,6 +38,9 @@ public class AiJobDto {
         dto.setModelName(job.getModelName());
         dto.setPromptCode(job.getPromptCode());
         dto.setPromptVersion(job.getPromptVersion());
+        dto.setInputJson(job.getInputJson());
+        dto.setOutputText(job.getOutputText());
+        dto.setParsedJson(job.getParsedJson());
         dto.setStatus(job.getStatus() != null ? job.getStatus().name() : null);
         dto.setErrorMessage(job.getErrorMessage());
         dto.setTokenInput(job.getTokenInput());

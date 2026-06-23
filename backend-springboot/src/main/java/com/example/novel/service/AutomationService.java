@@ -32,7 +32,6 @@ public class AutomationService {
     private final JobService jobService;
     private final AiWorkerClient aiWorkerClient;
     private final PipelineRunService pipelineRunService;
-    private final CheckpointService checkpointService;
 
     private final ConcurrentHashMap<String, AtomicBoolean> stopFlags = new ConcurrentHashMap<>();
 
