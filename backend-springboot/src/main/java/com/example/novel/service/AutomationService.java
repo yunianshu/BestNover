@@ -36,6 +36,7 @@ public class AutomationService {
     private final BibleService bibleService;
     private final CharacterService characterService;
     private final ForeshadowingAuditService foreshadowingAuditService;
+    private final CheckpointService checkpointService;
 
     private final ConcurrentHashMap<String, AtomicBoolean> stopFlags = new ConcurrentHashMap<>();
 
@@ -80,6 +81,11 @@ public class AutomationService {
         jobService.setJobStatus(jobId, "running", "自动化任务开始", null, chapterCount, null, null);
 
         for (int chapterNo = startChapterNo; chapterNo <= endChapterNo; chapterNo++) {
+            // Phase 3: 断点续传——已应用 commit 的章节直接跳过(重启恢复时)
+            if (runId != null && checkpointService.isStageDone(runId, chapterNo, "COMMIT_APPLY")) {
+                log.info("Automation job {}: chapter {} 已完成(commit_applied checkpoint),跳过", jobId, chapterNo);
+                continue;
+            }
             if (shouldStop(jobId)) {
                 log.info("Automation job {} stopped by user", jobId);
                 if (runId != null) pipelineRunService.stopRun(runId);
