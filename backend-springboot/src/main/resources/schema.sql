@@ -335,3 +335,73 @@ CREATE TABLE IF NOT EXISTS novel_ai_job (
     created_at TIMESTAMP DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_ai_job_lookup ON novel_ai_job(project_id, job_type, status, created_at);
+
+-- Phase 1A: 大纲基础闭环表
+-- 大纲表(逐章大纲,对应 Node 的 chapters/outline/chapter_XXXX.json)
+CREATE TABLE IF NOT EXISTS novel_outline (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL REFERENCES novel_project(id),
+    chapter_no INT NOT NULL,
+    version_no INT DEFAULT 1,
+    title VARCHAR(255),
+    summary TEXT NOT NULL,
+    key_events JSONB NOT NULL,
+    characters_involved JSONB,
+    location VARCHAR(255),
+    mood VARCHAR(100),
+    chapter_hook TEXT,
+    foreshadowing_field TEXT,
+    power_progression TEXT,
+    story_beat VARCHAR(50),
+    emotional_arc TEXT,
+    tension_points JSONB,
+    chapter_goal TEXT,
+    payoff_design TEXT,
+    main_antagonist TEXT,
+    status VARCHAR(50) DEFAULT 'draft',
+    overall_score FLOAT,
+    review_json JSONB,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW(),
+    UNIQUE(project_id, chapter_no, version_no)
+);
+CREATE INDEX IF NOT EXISTS idx_outline_lookup ON novel_outline(project_id, chapter_no, status);
+
+-- 大纲审查报告(对应 Node 的 chapters/outline_review/*.json)
+CREATE TABLE IF NOT EXISTS novel_outline_review (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL REFERENCES novel_project(id),
+    outline_id BIGINT REFERENCES novel_outline(id),
+    chapter_no INT NOT NULL,
+    round_no INT DEFAULT 1,
+    candidate_no INT DEFAULT 1,
+    overall_score FLOAT,
+    verdict VARCHAR(50),
+    strengths JSONB,
+    weaknesses JSONB,
+    suggestions JSONB,
+    continuity_issues JSONB,
+    edits JSONB,
+    local_analysis JSONB,
+    status VARCHAR(50) DEFAULT 'completed',
+    created_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_outline_review_lookup ON novel_outline_review(project_id, chapter_no);
+
+-- 候选赛马记录(对应 Node 的 logs/outline_candidates/ 和 logs/draft_candidates/)
+CREATE TABLE IF NOT EXISTS novel_generation_candidate (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL REFERENCES novel_project(id),
+    chapter_no INT NOT NULL,
+    stage VARCHAR(20) NOT NULL,
+    round_no INT DEFAULT 1,
+    attempt_no INT DEFAULT 1,
+    candidate_no INT DEFAULT 1,
+    content TEXT,
+    review_score FLOAT,
+    review_json JSONB,
+    is_promoted BOOLEAN DEFAULT FALSE,
+    failure_reason TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_candidate_lookup ON novel_generation_candidate(project_id, chapter_no, stage, round_no);
