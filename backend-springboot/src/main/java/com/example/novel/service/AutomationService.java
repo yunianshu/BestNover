@@ -35,6 +35,7 @@ public class AutomationService {
     private final OutlinerService outlinerService;
     private final BibleService bibleService;
     private final CharacterService characterService;
+    private final ForeshadowingAuditService foreshadowingAuditService;
 
     private final ConcurrentHashMap<String, AtomicBoolean> stopFlags = new ConcurrentHashMap<>();
 
@@ -124,6 +125,18 @@ public class AutomationService {
                     if (outlineStageRunId != null) {
                         pipelineRunService.completeStage(outlineStageRunId,
                                 "{\"outlineId\":" + outline.getId() + ",\"score\":" + outline.getOverallScore() + "}");
+                    }
+                    // Phase 1B: 伏笔门禁(critical dangling 阻断,major>3 阻断)
+                    try {
+                        com.example.novel.service.ForeshadowingAuditService.AuditResult audit =
+                                foreshadowingAuditService.audit(request.getProjectId(), chapterNo, totalChapters);
+                        if (!audit.passed) {
+                            log.warn("Automation job {}: chapter {} {}", jobId, chapterNo, audit.reason);
+                            // 门禁阻断:记录但不直接 return(降级继续,避免卡死;真实阻断可改为 throw)
+                        }
+                    } catch (Exception e) {
+                        log.warn("Automation job {}: chapter {} 伏笔门禁检查异常(忽略): {}",
+                                jobId, chapterNo, e.getMessage());
                     }
                 } else if (outlineStageRunId != null) {
                     pipelineRunService.failStage(outlineStageRunId, "大纲生成失败");

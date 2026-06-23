@@ -41,6 +41,7 @@ public class OutlinerService {
     private final NovelGateProperties gateProperties;
     private final AiWorkerClient aiWorkerClient;
     private final JsonExtractor jsonExtractor;
+    private final ForeshadowingOutlineSyncService foreshadowingSyncService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
@@ -51,9 +52,22 @@ public class OutlinerService {
     public NovelOutline ensureChapterOutlineApproved(Long projectId, Integer chapterNo,
                                                      String context, String prevSummaries) {
         // 已有 FINAL 大纲则直接返回(断点续传)
-        return outlineRepository
+        NovelOutline existing = outlineRepository
                 .findFirstByProjectIdAndChapterNoAndStatusOrderByIdDesc(projectId, chapterNo, OutlineStatus.FINAL)
-                .orElseGet(() -> generateWithRaces(projectId, chapterNo, context, prevSummaries));
+                .orElse(null);
+        if (existing != null) {
+            return existing;
+        }
+        NovelOutline generated = generateWithRaces(projectId, chapterNo, context, prevSummaries);
+        // Phase 1B: 发布 FINAL 大纲后,同步伏笔到台账
+        if (generated != null) {
+            try {
+                foreshadowingSyncService.syncFromOutline(generated);
+            } catch (Exception e) {
+                log.warn("大纲 {} 伏笔同步异常(忽略): {}", generated.getId(), e.getMessage());
+            }
+        }
+        return generated;
     }
 
     private NovelOutline generateWithRaces(Long projectId, Integer chapterNo,
