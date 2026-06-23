@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.*;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -22,7 +23,11 @@ public class AiWorkerClient {
     private final RestTemplate restTemplate = createRestTemplate();
 
     private static RestTemplate createRestTemplate() {
-        RestTemplate rt = new RestTemplate();
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(30_000);
+        // 单章生成/审稿最长 3 分钟，超过则让上层重试
+        factory.setReadTimeout(180_000);
+        RestTemplate rt = new RestTemplate(factory);
         // 确保 Worker 返回的中文按 UTF-8 解码
         rt.getMessageConverters().stream()
             .filter(c -> c instanceof StringHttpMessageConverter)

@@ -127,18 +127,29 @@ public class AutomationService {
                 jobId, chapterNo, chapterId, versionId);
 
                 if (!skipReviews) {
+                    // 质量审稿与去 AI 化审稿并行执行
                     QualityReviewRequest qualityRequest = new QualityReviewRequest();
                     qualityRequest.setVersionId(versionId);
                     qualityRequest.setReviewMode("basic");
-                    QualityReviewResponse qualityResponse = qualityReviewService.review(chapterId, qualityRequest);
-                    log.info("Automation job {}: quality review done for chapter {}, score={}",
-                        jobId, chapterNo, qualityResponse.getScore());
+                    CompletableFuture<QualityReviewResponse> qualityFuture = CompletableFuture.supplyAsync(() ->
+                        qualityReviewService.review(chapterId, qualityRequest));
 
                     DeAiReviewRequest deAiRequest = new DeAiReviewRequest();
                     deAiRequest.setVersionId(versionId);
-                    DeAiReviewResponse deAiResponse = deAiReviewService.review(chapterId, deAiRequest);
-                    log.info("Automation job {}: de-ai review done for chapter {}, score={}",
-                        jobId, chapterNo, deAiResponse.getAiFlavorScore());
+                    CompletableFuture<DeAiReviewResponse> deAiFuture = CompletableFuture.supplyAsync(() ->
+                        deAiReviewService.review(chapterId, deAiRequest));
+
+                    QualityReviewResponse qualityResponse;
+                    DeAiReviewResponse deAiResponse;
+                    try {
+                        qualityResponse = qualityFuture.join();
+                        deAiResponse = deAiFuture.join();
+                    } catch (Exception e) {
+                        log.error("Automation job {}: chapter {} review failed", jobId, chapterNo, e);
+                        throw new RuntimeException("审稿失败: " + e.getMessage(), e);
+                    }
+                    log.info("Automation job {}: reviews done for chapter {}, qualityScore={}, deAiScore={}",
+                        jobId, chapterNo, qualityResponse.getScore(), deAiResponse.getAiFlavorScore());
 
                     // 质量检查不通过时，基于审稿意见进行改写（不是重写）
                     String currentContent = getVersionContent(versionId);
