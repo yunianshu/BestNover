@@ -6,6 +6,7 @@ import com.example.novel.dto.ContextPackItemResponse;
 import com.example.novel.dto.ContextPackResponse;
 import com.example.novel.enums.ContextPackStatus;
 import com.example.novel.enums.ForeshadowingStatus;
+import com.example.novel.enums.OutlineStatus;
 import com.example.novel.exception.NotFoundException;
 import com.example.novel.repository.*;
 import com.example.novel.domain.Character;
@@ -35,6 +36,7 @@ public class ContextPackService {
     private final AuthorStyleProfileRepository authorStyleProfileRepository;
     private final ForbiddenPhraseRepository forbiddenPhraseRepository;
     private final ProjectRepository projectRepository;
+    private final OutlineRepository outlineRepository;
     private final JobService jobService;
 
     @Transactional
@@ -190,6 +192,58 @@ public class ContextPackService {
                 content.append("### 第").append(c.getChapterNo()).append("章正文摘要\n")
                     .append(excerpt).append("\n\n");
             }
+        }
+
+        // 前章已用事件模式(去重约束,避免正文层事件循环)
+        List<NovelOutline> prevOutlines = outlineRepository.findByProjectIdAndStatusOrderByIdAsc(
+            projectId, OutlineStatus.FINAL);
+        List<NovelOutline> recentOutlines = prevOutlines.stream()
+            .filter(o -> o.getChapterNo() != null && o.getChapterNo() < chapterNo)
+            .sorted(java.util.Comparator.comparing(NovelOutline::getChapterNo).reversed())
+            .limit(5)
+            .collect(java.util.stream.Collectors.toList());
+        if (!recentOutlines.isEmpty()) {
+            content.append("## 四补、前章已用事件(去重约束 · 本章禁止重复同类事件模式)\n");
+            content.append("下面是最近几章已发生的关键事件。本章正文**不得重复**这些事件模式"
+                + "(如:反复「遇袭→被救→揭示信息」、反复「读取尸体→能力反噬」、反复「母亲真相揭露」)。\n");
+            for (NovelOutline o : recentOutlines) {
+                String events = o.getKeyEvents();
+                String ev = events;
+                // key_events 是 JSON 数组字符串,提取纯文本事件
+                if (events != null && !events.isBlank()) {
+                    java.util.List<String> items = new java.util.ArrayList<>();
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("\"([^\"]{4,})\"").matcher(events);
+                    while (m.find()) items.add(m.group(1));
+                    ev = String.join("；", items);
+                }
+                if (ev.length() > 200) ev = ev.substring(0, 200) + "...";
+                content.append("- 第").append(o.getChapterNo()).append("章(")
+                    .append(o.getStoryBeat() != null ? o.getStoryBeat() : "?").append("): ")
+                    .append(ev).append("\n");
+            }
+            content.append("\n");
+        }
+
+        // 能力数值状态锁定(从 power_system 圣经提取规则 + 追踪前章使用次数)
+        String powerRule = bibles.stream()
+            .filter(b -> "power_system".equals(b.getSectionType()))
+            .map(Bible::getContent).findFirst().orElse(null);
+        if (powerRule != null && !powerRule.isBlank()) {
+            content.append("## 四补二、能力系统规则(数值锁定,正文必须严格遵守,禁止漂移)\n");
+            content.append(powerRule).append("\n");
+            // 追踪前章能力使用次数(粗略:统计前3章正文含"触发七秒/读取/第三次使用"等关键词)
+            int recentUses = 0;
+            String useKeywords = "触发七秒|读取了|第三次使用|第二次使用|七秒能力";
+            for (Chapter rc : recentChapters) {
+                String rcText = rc.getContent() != null ? rc.getContent() : "";
+                java.util.regex.Matcher um = java.util.regex.Pattern
+                    .compile(useKeywords).matcher(rcText);
+                while (um.find()) recentUses++;
+            }
+            content.append("【本章能力使用约束】前几章已累计触发约 ").append(recentUses)
+                .append(" 次。能力每日上限3次,过量则头痛/鼻血/短暂失明。本章若使用能力,"
+                    + "必须明确次数与代价,不得与「每日3次上限」矛盾,不得凭空突破。\n\n");
         }
 
         // 未回收伏笔(当前真实状态)
