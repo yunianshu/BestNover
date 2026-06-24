@@ -1,6 +1,6 @@
 {
   "status": "completed",
-  "checked_at": "2026-06-25 00:40:41",
+  "checked_at": "2026-06-25 05:06:12",
   "total_chapters": 20,
   "artifact_counts": {
     "outline": 20,
@@ -11,340 +11,412 @@
   },
   "final_ok_count": 0,
   "review_ok_count": 0,
-  "total_words": 101618,
-  "average_words": 5080.9,
-  "min_words": 3987,
-  "max_words": 7429,
-  "average_review_score": 7.385,
-  "min_review_score": 6.8,
-  "max_review_score": 8.2,
-  "median_review_score": 7.2,
-  "p75_review_score": 7.625,
-  "p25_review_score": 7.2,
+  "total_words": 109711,
+  "average_words": 5485.55,
+  "min_words": 4103,
+  "max_words": 7460,
+  "average_review_score": 7.42,
+  "min_review_score": 5.6,
+  "max_review_score": 8.4,
+  "median_review_score": 7.35,
+  "p75_review_score": 8.2,
+  "p25_review_score": 6.95,
   "review_pass_rate": 0.0,
   "review_score_count": 20,
   "severity_counts": {
-    "critical": 34,
-    "major": 9,
-    "minor": 8
+    "critical": 32,
+    "major": 14,
+    "minor": 13
   },
   "issues": [
     {
       "severity": "critical",
-      "category": "review_score",
+      "category": "final_quality",
       "chapters": [
         1
       ],
-      "detail": "正文审查分未达标: 7.2",
-      "evidence": "门槛=8.5"
+      "detail": "终稿本地质量门失败: warn",
+      "evidence": "length_too_short"
     },
     {
-      "severity": "minor",
-      "category": "markdown_residue",
+      "severity": "critical",
+      "category": "review_score",
       "chapters": [
         1
-      ],
-      "detail": "终稿包含Markdown标记",
-      "evidence": "# "
-    },
-    {
-      "severity": "critical",
-      "category": "final_quality",
-      "chapters": [
-        2
-      ],
-      "detail": "终稿本地质量门失败: warn",
-      "evidence": "length_too_short"
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        2
-      ],
-      "detail": "正文审查分未达标: 7.7",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "minor",
-      "category": "markdown_residue",
-      "chapters": [
-        2
-      ],
-      "detail": "终稿包含Markdown标记",
-      "evidence": "# "
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        3
-      ],
-      "detail": "正文审查分未达标: 7.0",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "major",
-      "category": "missing_title",
-      "chapters": [
-        3
-      ],
-      "detail": "大纲缺少章节标题",
-      "evidence": ""
-    },
-    {
-      "severity": "critical",
-      "category": "final_quality",
-      "chapters": [
-        4
-      ],
-      "detail": "终稿本地质量门失败: hard_fail",
-      "evidence": "length_too_short, ending_maybe_truncated"
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        4
-      ],
-      "detail": "正文审查分未达标: 7.0",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "major",
-      "category": "missing_title",
-      "chapters": [
-        4
-      ],
-      "detail": "大纲缺少章节标题",
-      "evidence": ""
-    },
-    {
-      "severity": "critical",
-      "category": "final_quality",
-      "chapters": [
-        5
-      ],
-      "detail": "终稿本地质量门失败: warn",
-      "evidence": "length_too_short"
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        5
-      ],
-      "detail": "正文审查分未达标: 7.2",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "major",
-      "category": "missing_title",
-      "chapters": [
-        5
-      ],
-      "detail": "大纲缺少章节标题",
-      "evidence": ""
-    },
-    {
-      "severity": "critical",
-      "category": "final_quality",
-      "chapters": [
-        6
-      ],
-      "detail": "终稿本地质量门失败: warn",
-      "evidence": "length_too_short"
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        6
-      ],
-      "detail": "正文审查分未达标: 7.2",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        7
-      ],
-      "detail": "正文审查分未达标: 7.2",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "major",
-      "category": "missing_title",
-      "chapters": [
-        7
-      ],
-      "detail": "大纲缺少章节标题",
-      "evidence": ""
-    },
-    {
-      "severity": "critical",
-      "category": "final_quality",
-      "chapters": [
-        8
-      ],
-      "detail": "终稿本地质量门失败: warn",
-      "evidence": "length_too_short"
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        8
-      ],
-      "detail": "正文审查分未达标: 8.0",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "minor",
-      "category": "markdown_residue",
-      "chapters": [
-        8
-      ],
-      "detail": "终稿包含Markdown标记",
-      "evidence": "# "
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        9
-      ],
-      "detail": "正文审查分未达标: 7.2",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "major",
-      "category": "missing_title",
-      "chapters": [
-        9
-      ],
-      "detail": "大纲缺少章节标题",
-      "evidence": ""
-    },
-    {
-      "severity": "minor",
-      "category": "markdown_residue",
-      "chapters": [
-        9
-      ],
-      "detail": "终稿包含Markdown标记",
-      "evidence": "# "
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        10
-      ],
-      "detail": "正文审查分未达标: 7.3",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "minor",
-      "category": "markdown_residue",
-      "chapters": [
-        10
-      ],
-      "detail": "终稿包含Markdown标记",
-      "evidence": "# "
-    },
-    {
-      "severity": "critical",
-      "category": "final_quality",
-      "chapters": [
-        11
-      ],
-      "detail": "终稿本地质量门失败: warn",
-      "evidence": "length_too_short"
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        11
-      ],
-      "detail": "正文审查分未达标: 7.5",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "critical",
-      "category": "final_quality",
-      "chapters": [
-        12
-      ],
-      "detail": "终稿本地质量门失败: warn",
-      "evidence": "length_too_short"
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        12
-      ],
-      "detail": "正文审查分未达标: 7.8",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "minor",
-      "category": "markdown_residue",
-      "chapters": [
-        12
-      ],
-      "detail": "终稿包含Markdown标记",
-      "evidence": "# "
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        13
-      ],
-      "detail": "正文审查分未达标: 7.5",
-      "evidence": "门槛=8.5"
-    },
-    {
-      "severity": "major",
-      "category": "missing_title",
-      "chapters": [
-        13
-      ],
-      "detail": "大纲缺少章节标题",
-      "evidence": ""
-    },
-    {
-      "severity": "minor",
-      "category": "markdown_residue",
-      "chapters": [
-        13
-      ],
-      "detail": "终稿包含Markdown标记",
-      "evidence": "# "
-    },
-    {
-      "severity": "critical",
-      "category": "final_quality",
-      "chapters": [
-        14
-      ],
-      "detail": "终稿本地质量门失败: warn",
-      "evidence": "length_too_short"
-    },
-    {
-      "severity": "critical",
-      "category": "review_score",
-      "chapters": [
-        14
       ],
       "detail": "正文审查分未达标: 8.2",
       "evidence": "门槛=8.5"
     },
     {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        1
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        2
+      ],
+      "detail": "正文审查分未达标: 6.8",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "critical",
+      "category": "review_verdict",
+      "chapters": [
+        2
+      ],
+      "detail": "正文审查结论异常: 需修改",
+      "evidence": ""
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        2
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        2
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        3
+      ],
+      "detail": "正文审查分未达标: 7.0",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        3
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        4
+      ],
+      "detail": "正文审查分未达标: 7.2",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        4
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "critical",
+      "category": "final_quality",
+      "chapters": [
+        5
+      ],
+      "detail": "终稿本地质量门失败: warn",
+      "evidence": "length_too_short"
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        5
+      ],
+      "detail": "正文审查分未达标: 8.2",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        5
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        6
+      ],
+      "detail": "正文审查分未达标: 8.4",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        6
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        7
+      ],
+      "detail": "正文审查分未达标: 6.8",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "critical",
+      "category": "review_verdict",
+      "chapters": [
+        7
+      ],
+      "detail": "正文审查结论异常: 需修改",
+      "evidence": ""
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        7
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        7
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        8
+      ],
+      "detail": "正文审查分未达标: 6.7",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "critical",
+      "category": "review_verdict",
+      "chapters": [
+        8
+      ],
+      "detail": "正文审查结论异常: 需修改",
+      "evidence": ""
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        8
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        9
+      ],
+      "detail": "正文审查分未达标: 7.7",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        9
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        9
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        10
+      ],
+      "detail": "正文审查分未达标: 7.6",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        10
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        11
+      ],
+      "detail": "正文审查分未达标: 8.2",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        11
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        11
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
+    },
+    {
+      "severity": "critical",
+      "category": "final_quality",
+      "chapters": [
+        12
+      ],
+      "detail": "终稿本地质量门失败: warn",
+      "evidence": "length_too_short"
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        12
+      ],
+      "detail": "正文审查分未达标: 6.8",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "critical",
+      "category": "review_verdict",
+      "chapters": [
+        12
+      ],
+      "detail": "正文审查结论异常: 需修改",
+      "evidence": ""
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        12
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        12
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
+    },
+    {
+      "severity": "critical",
+      "category": "final_quality",
+      "chapters": [
+        13
+      ],
+      "detail": "终稿本地质量门失败: warn",
+      "evidence": "length_too_short"
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        13
+      ],
+      "detail": "正文审查分未达标: 8.2",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        13
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        13
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
+    },
+    {
+      "severity": "critical",
+      "category": "review_score",
+      "chapters": [
+        14
+      ],
+      "detail": "正文审查分未达标: 7.0",
+      "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "major",
+      "category": "missing_title",
+      "chapters": [
+        14
+      ],
+      "detail": "大纲缺少章节标题",
+      "evidence": ""
+    },
+    {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        14
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
+    },
+    {
       "severity": "critical",
       "category": "final_quality",
       "chapters": [
@@ -359,7 +431,7 @@
       "chapters": [
         15
       ],
-      "detail": "正文审查分未达标: 7.6",
+      "detail": "正文审查分未达标: 7.5",
       "evidence": "门槛=8.5"
     },
     {
@@ -381,13 +453,13 @@
       "evidence": "门槛=8.5"
     },
     {
-      "severity": "critical",
-      "category": "final_quality",
+      "severity": "minor",
+      "category": "markdown_residue",
       "chapters": [
-        17
+        16
       ],
-      "detail": "终稿本地质量门失败: warn",
-      "evidence": "length_too_short"
+      "detail": "终稿包含Markdown标记",
+      "evidence": "**"
     },
     {
       "severity": "critical",
@@ -395,26 +467,17 @@
       "chapters": [
         17
       ],
-      "detail": "正文审查分未达标: 6.8",
+      "detail": "正文审查分未达标: 7.9",
       "evidence": "门槛=8.5"
     },
     {
-      "severity": "critical",
-      "category": "review_verdict",
+      "severity": "minor",
+      "category": "markdown_residue",
       "chapters": [
         17
       ],
-      "detail": "正文审查结论异常: 需修改",
-      "evidence": ""
-    },
-    {
-      "severity": "major",
-      "category": "missing_title",
-      "chapters": [
-        17
-      ],
-      "detail": "大纲缺少章节标题",
-      "evidence": ""
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
     },
     {
       "severity": "critical",
@@ -431,7 +494,7 @@
       "chapters": [
         18
       ],
-      "detail": "正文审查分未达标: 7.1",
+      "detail": "正文审查分未达标: 8.2",
       "evidence": "门槛=8.5"
     },
     {
@@ -442,15 +505,6 @@
       ],
       "detail": "大纲缺少章节标题",
       "evidence": ""
-    },
-    {
-      "severity": "critical",
-      "category": "final_quality",
-      "chapters": [
-        19
-      ],
-      "detail": "终稿本地质量门失败: warn",
-      "evidence": "length_too_short"
     },
     {
       "severity": "critical",
@@ -485,39 +539,57 @@
       "chapters": [
         20
       ],
-      "detail": "正文审查分未达标: 7.8",
+      "detail": "正文审查分未达标: 5.6",
       "evidence": "门槛=8.5"
+    },
+    {
+      "severity": "critical",
+      "category": "review_verdict",
+      "chapters": [
+        20
+      ],
+      "detail": "正文审查结论异常: 需修改",
+      "evidence": ""
+    },
+    {
+      "severity": "minor",
+      "category": "markdown_residue",
+      "chapters": [
+        20
+      ],
+      "detail": "终稿包含Markdown标记",
+      "evidence": "# "
     }
   ],
   "chapters": [
     {
       "chapter": 1,
-      "title": "七秒·码头",
-      "words": 5693,
-      "grade": "ok",
-      "final_ok": true,
-      "review_score": 7.2,
-      "review_verdict": "通过",
-      "outline_score": 7.800000190734863,
-      "text_issues": []
-    },
-    {
-      "chapter": 2,
-      "title": "镜中残影",
-      "words": 4385,
+      "title": "七秒残响",
+      "words": 4492,
       "grade": "warn",
       "final_ok": false,
-      "review_score": 7.7,
+      "review_score": 8.2,
       "review_verdict": "通过",
-      "outline_score": 8.199999809265137,
+      "outline_score": 7.800000190734863,
       "text_issues": [
         "length_too_short"
       ]
     },
     {
+      "chapter": 2,
+      "title": "",
+      "words": 7072,
+      "grade": "ok",
+      "final_ok": true,
+      "review_score": 6.8,
+      "review_verdict": "需修改",
+      "outline_score": null,
+      "text_issues": []
+    },
+    {
       "chapter": 3,
       "title": "",
-      "words": 5615,
+      "words": 5449,
       "grade": "ok",
       "final_ok": true,
       "review_score": 7.0,
@@ -528,24 +600,21 @@
     {
       "chapter": 4,
       "title": "",
-      "words": 4760,
-      "grade": "hard_fail",
-      "final_ok": false,
-      "review_score": 7.0,
+      "words": 5102,
+      "grade": "ok",
+      "final_ok": true,
+      "review_score": 7.2,
       "review_verdict": "通过",
       "outline_score": null,
-      "text_issues": [
-        "length_too_short",
-        "ending_maybe_truncated"
-      ]
+      "text_issues": []
     },
     {
       "chapter": 5,
       "title": "",
-      "words": 4282,
+      "words": 4997,
       "grade": "warn",
       "final_ok": false,
-      "review_score": 7.2,
+      "review_score": 8.2,
       "review_verdict": "通过",
       "outline_score": null,
       "text_issues": [
@@ -554,141 +623,74 @@
     },
     {
       "chapter": 6,
-      "title": "灰域追踪",
-      "words": 4013,
-      "grade": "warn",
-      "final_ok": false,
-      "review_score": 7.2,
-      "review_verdict": "通过",
-      "outline_score": 7.800000190734863,
-      "text_issues": [
-        "length_too_short"
-      ]
-    },
-    {
-      "chapter": 7,
       "title": "",
-      "words": 7429,
+      "words": 7460,
       "grade": "ok",
       "final_ok": true,
-      "review_score": 7.2,
+      "review_score": 8.4,
       "review_verdict": "通过",
       "outline_score": null,
       "text_issues": []
     },
     {
+      "chapter": 7,
+      "title": "",
+      "words": 5070,
+      "grade": "ok",
+      "final_ok": true,
+      "review_score": 6.8,
+      "review_verdict": "需修改",
+      "outline_score": null,
+      "text_issues": []
+    },
+    {
       "chapter": 8,
-      "title": "档案馆暗影",
-      "words": 4321,
-      "grade": "warn",
-      "final_ok": false,
-      "review_score": 8.0,
-      "review_verdict": "通过",
-      "outline_score": 7.400000095367432,
-      "text_issues": [
-        "length_too_short"
-      ]
+      "title": "",
+      "words": 5617,
+      "grade": "ok",
+      "final_ok": true,
+      "review_score": 6.7,
+      "review_verdict": "需修改",
+      "outline_score": null,
+      "text_issues": []
     },
     {
       "chapter": 9,
       "title": "",
-      "words": 6556,
+      "words": 5927,
       "grade": "ok",
       "final_ok": true,
-      "review_score": 7.2,
+      "review_score": 7.7,
       "review_verdict": "通过",
       "outline_score": null,
       "text_issues": []
     },
     {
       "chapter": 10,
-      "title": "坐标深处",
-      "words": 5059,
+      "title": "记忆之匣",
+      "words": 7022,
       "grade": "ok",
       "final_ok": true,
-      "review_score": 7.3,
+      "review_score": 7.6,
       "review_verdict": "通过",
-      "outline_score": 7.5,
+      "outline_score": 7.199999809265137,
       "text_issues": []
     },
     {
       "chapter": 11,
-      "title": "记忆裂隙",
-      "words": 4310,
-      "grade": "warn",
-      "final_ok": false,
-      "review_score": 7.5,
+      "title": "",
+      "words": 5518,
+      "grade": "ok",
+      "final_ok": true,
+      "review_score": 8.2,
       "review_verdict": "通过",
-      "outline_score": 8.199999809265137,
-      "text_issues": [
-        "length_too_short"
-      ]
+      "outline_score": null,
+      "text_issues": []
     },
     {
       "chapter": 12,
-      "title": "血样溯源",
-      "words": 4911,
-      "grade": "warn",
-      "final_ok": false,
-      "review_score": 7.8,
-      "review_verdict": "通过",
-      "outline_score": 8.5,
-      "text_issues": [
-        "length_too_short"
-      ]
-    },
-    {
-      "chapter": 13,
       "title": "",
-      "words": 7238,
-      "grade": "ok",
-      "final_ok": true,
-      "review_score": 7.5,
-      "review_verdict": "通过",
-      "outline_score": null,
-      "text_issues": []
-    },
-    {
-      "chapter": 14,
-      "title": "密钥碎片",
-      "words": 4703,
-      "grade": "warn",
-      "final_ok": false,
-      "review_score": 8.2,
-      "review_verdict": "通过",
-      "outline_score": 9.199999809265137,
-      "text_issues": [
-        "length_too_short"
-      ]
-    },
-    {
-      "chapter": 15,
-      "title": "",
-      "words": 4866,
-      "grade": "warn",
-      "final_ok": false,
-      "review_score": 7.6,
-      "review_verdict": "通过",
-      "outline_score": null,
-      "text_issues": [
-        "length_too_short"
-      ]
-    },
-    {
-      "chapter": 16,
-      "title": "至暗之芒",
-      "words": 5489,
-      "grade": "ok",
-      "final_ok": true,
-      "review_score": 7.2,
-      "review_verdict": "通过",
-      "outline_score": 7.5,
-      "text_issues": []
-    },
-    {
-      "chapter": 17,
-      "title": "",
-      "words": 4982,
+      "words": 4867,
       "grade": "warn",
       "final_ok": false,
       "review_score": 6.8,
@@ -699,12 +701,71 @@
       ]
     },
     {
-      "chapter": 18,
+      "chapter": 13,
       "title": "",
-      "words": 4306,
+      "words": 4142,
       "grade": "warn",
       "final_ok": false,
-      "review_score": 7.1,
+      "review_score": 8.2,
+      "review_verdict": "通过",
+      "outline_score": null,
+      "text_issues": [
+        "length_too_short"
+      ]
+    },
+    {
+      "chapter": 14,
+      "title": "",
+      "words": 5793,
+      "grade": "ok",
+      "final_ok": true,
+      "review_score": 7.0,
+      "review_verdict": "通过",
+      "outline_score": null,
+      "text_issues": []
+    },
+    {
+      "chapter": 15,
+      "title": "",
+      "words": 4777,
+      "grade": "warn",
+      "final_ok": false,
+      "review_score": 7.5,
+      "review_verdict": "通过",
+      "outline_score": null,
+      "text_issues": [
+        "length_too_short"
+      ]
+    },
+    {
+      "chapter": 16,
+      "title": "灰烬中的引线",
+      "words": 6519,
+      "grade": "ok",
+      "final_ok": true,
+      "review_score": 7.2,
+      "review_verdict": "通过",
+      "outline_score": 7.199999809265137,
+      "text_issues": []
+    },
+    {
+      "chapter": 17,
+      "title": "暗河无声",
+      "words": 5448,
+      "grade": "ok",
+      "final_ok": true,
+      "review_score": 7.9,
+      "review_verdict": "通过",
+      "outline_score": 7.199999809265137,
+      "text_issues": []
+    },
+    {
+      "chapter": 18,
+      "title": "",
+      "words": 4272,
+      "grade": "warn",
+      "final_ok": false,
+      "review_score": 8.2,
       "review_verdict": "通过",
       "outline_score": null,
       "text_issues": [
@@ -713,25 +774,23 @@
     },
     {
       "chapter": 19,
-      "title": "暗线尽头",
-      "words": 4713,
-      "grade": "warn",
-      "final_ok": false,
+      "title": "记忆归零之夜",
+      "words": 6064,
+      "grade": "ok",
+      "final_ok": true,
       "review_score": 7.2,
       "review_verdict": "通过",
-      "outline_score": 7.5,
-      "text_issues": [
-        "length_too_short"
-      ]
+      "outline_score": 8.0,
+      "text_issues": []
     },
     {
       "chapter": 20,
       "title": "静默终章",
-      "words": 3987,
+      "words": 4103,
       "grade": "warn",
       "final_ok": false,
-      "review_score": 7.8,
-      "review_verdict": "通过",
+      "review_score": 5.6,
+      "review_verdict": "需修改",
       "outline_score": 7.199999809265137,
       "text_issues": [
         "length_too_short"
