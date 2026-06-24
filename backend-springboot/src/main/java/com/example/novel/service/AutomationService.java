@@ -26,7 +26,6 @@ public class AutomationService {
     private final DeAiReviewService deAiReviewService;
     private final CommitExtractorService commitExtractorService;
     private final ChapterCommitService chapterCommitService;
-    private final ForeshadowingLedgerService ledgerService;
     private final ProjectRepository projectRepository;
     private final ChapterVersionRepository chapterVersionRepository;
     private final JobService jobService;
@@ -37,6 +36,7 @@ public class AutomationService {
     private final CharacterService characterService;
     private final ForeshadowingAuditService foreshadowingAuditService;
     private final CheckpointService checkpointService;
+    private final com.example.novel.config.NovelGateProperties gateProperties;
 
     private final ConcurrentHashMap<String, AtomicBoolean> stopFlags = new ConcurrentHashMap<>();
 
@@ -68,6 +68,42 @@ public class AutomationService {
         return jobService.createJob("AUTOMATION", payload);
     }
 
+    /**
+     * 伏笔门禁判定:critical>0 或 major>3 视为不通过。
+     * HARD 模式(默认)下不通过则标记 job 为 failed 并抛 GateBlock,阻断该章写正文;
+     * WARN 模式仅记录日志继续(调试期降级)。
+     *
+     * 为避免对同一卡点的无限重试,阻断的 job 不会被 checkpoint 标记完成——重启后会
+     * 在同一章再次命中门禁,需人工修正 Foreshadowing 状态(回收/废弃)后再跑。
+     */
+    private void enforceForeshadowGate(String jobId, Long runId, int chapterNo, int chapterCount,
+                                       int startChapterNo,
+                                       com.example.novel.service.ForeshadowingAuditService.AuditResult audit) {
+        if (audit.passed) {
+            return;
+        }
+        if (gateProperties.isForeshadowGateHard()) {
+            jobService.setJobStatus(jobId, "failed",
+                    "第 " + chapterNo + " 章伏笔门禁未通过(需人工回收/废弃相关伏笔后重跑): " + audit.reason,
+                    chapterNo, chapterCount, chapterNo - startChapterNo, chapterNo);
+            if (runId != null) {
+                pipelineRunService.failRun(runId, "第 " + chapterNo + " 章伏笔门禁未通过: " + audit.reason);
+            }
+            throw new ForeshadowingGateBlockException(audit.reason);
+        } else {
+            log.warn("Automation job {}: chapter {} 伏笔门禁 WARN 降级,继续生成: {}",
+                    jobId, chapterNo, audit.reason);
+            jobService.setJobStatus(jobId, "running",
+                    "伏笔门禁警告(降级继续): " + audit.reason,
+                    chapterNo, chapterCount, chapterNo - startChapterNo, null);
+        }
+    }
+
+    /** 门禁硬阻断时抛出,用于让外层 catch 跳过通用的"章节生成失败"覆盖。 */
+    static class ForeshadowingGateBlockException extends RuntimeException {
+        ForeshadowingGateBlockException(String reason) { super(reason); }
+    }
+
     private void runPipeline(String jobId, Long runId, AutomationRequest request) {
         int startChapterNo = request.getStartChapterNo() != null ? request.getStartChapterNo() : 1;
         int chapterCount = request.getChapterCount() != null ? request.getChapterCount() : 1;
@@ -93,16 +129,13 @@ public class AutomationService {
                 return;
             }
 
-            // 伏笔回收门禁：检测当前章节之前是否有 critical dangling 线程已过期
+            // 伏笔回收门禁(写正文前):检测当前章节之前是否有 critical/major dangling 线程已过期
             try {
-                List<ForeshadowingLedgerService.Thread> dangling = ledgerService.danglingThreads(
-                    request.getProjectId(), chapterNo, totalChapters);
-                long critical = dangling.stream().filter(t -> "critical".equals(t.getPriority())).count();
-                if (critical > 0) {
-                    String msg = String.format("门禁警告：第 %d 章前存在 %d 条 critical 伏笔未回收", chapterNo, critical);
-                    log.warn("Automation job {}: {}", jobId, msg);
-                    jobService.setJobStatus(jobId, "running", msg + "，继续生成中...", chapterNo, chapterCount, chapterNo - startChapterNo, null);
-                }
+                com.example.novel.service.ForeshadowingAuditService.AuditResult preAudit =
+                        foreshadowingAuditService.audit(request.getProjectId(), chapterNo, totalChapters);
+                enforceForeshadowGate(jobId, runId, chapterNo, chapterCount, startChapterNo, preAudit);
+            } catch (ForeshadowingGateBlockException e) {
+                throw e;
             } catch (Exception e) {
                 log.warn("Automation job {}: foreshadowing gate check failed: {}", jobId, e.getMessage());
             }
@@ -136,10 +169,9 @@ public class AutomationService {
                     try {
                         com.example.novel.service.ForeshadowingAuditService.AuditResult audit =
                                 foreshadowingAuditService.audit(request.getProjectId(), chapterNo, totalChapters);
-                        if (!audit.passed) {
-                            log.warn("Automation job {}: chapter {} {}", jobId, chapterNo, audit.reason);
-                            // 门禁阻断:记录但不直接 return(降级继续,避免卡死;真实阻断可改为 throw)
-                        }
+                        enforceForeshadowGate(jobId, runId, chapterNo, chapterCount, startChapterNo, audit);
+                    } catch (ForeshadowingGateBlockException e) {
+                        throw e;
                     } catch (Exception e) {
                         log.warn("Automation job {}: chapter {} 伏笔门禁检查异常(忽略): {}",
                                 jobId, chapterNo, e.getMessage());
@@ -252,6 +284,10 @@ public class AutomationService {
                 jobService.setJobStatus(jobId, "running",
                     String.format("第 %d 章完成（%d/%d）", chapterNo, completedChapters + 1, chapterCount),
                     chapterNo, chapterCount, completedChapters + 1, null);
+            } catch (ForeshadowingGateBlockException e) {
+                // 门禁阻断已由 enforceForeshadowGate 设置 job/run 状态,不在此重复覆盖
+                log.warn("Automation job {}: chapter {} blocked by foreshadowing gate", jobId, chapterNo);
+                return;
             } catch (Exception e) {
                 log.error("Automation job {}: failed at chapter {}", jobId, chapterNo, e);
                 if (runId != null) pipelineRunService.failRun(runId, "第 " + chapterNo + " 章失败: " + e.getMessage());

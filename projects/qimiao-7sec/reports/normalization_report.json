@@ -72,7 +72,7 @@
  {
   "chapter": 11,
   "name_fixes": 0,
-  "year_fixes": 1,
+  "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
@@ -93,7 +93,7 @@
  {
   "chapter": 14,
   "name_fixes": 0,
-  "year_fixes": 2,
+  "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
@@ -107,14 +107,14 @@
  {
   "chapter": 16,
   "name_fixes": 0,
-  "year_fixes": 1,
+  "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 17,
   "name_fixes": 0,
-  "year_fixes": 1,
+  "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
@@ -137,6 +137,6 @@
   "name_fixes": 0,
   "year_fixes": 0,
   "pronoun_fixes": 0,
-  "title_fixed": false
+  "title_fixed": true
  }
 ]

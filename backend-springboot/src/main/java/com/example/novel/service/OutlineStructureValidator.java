@@ -15,6 +15,7 @@ import java.util.Set;
  *  - title/summary 非空,且不是模板占位词
  *  - key_events 至少 3 条
  *  - foreshadowing_field / power_progression 非空(spec 硬要求)
+ *  - story_beat 枚举合法 + 位置匹配(阶段4,与 ai-worker prompt 软约束形成双重保险)
  */
 @Service
 public class OutlineStructureValidator {
@@ -24,7 +25,29 @@ public class OutlineStructureValidator {
             "200字详细摘要", "章节摘要", "章节标题", "本章摘要", "待补充", "TODO", "事件1"
     );
 
+    /** story_beat 合法枚举(救猫咪15拍 + 网文扩展节拍)。 */
+    private static final Set<String> VALID_STORY_BEATS = Set.of(
+            "opening_image", "theme_stated", "setup", "catalyst", "debate",
+            "break_into_two", "b_story", "fun_and_games", "midpoint",
+            "bad_guys_close_in", "all_is_lost", "dark_night", "break_into_three",
+            "finale", "final_image", "rising_action", "transition", "normal", "dark_moment"
+    );
+
+    /**
+     * 不带位置的校验(向后兼容):只做字段完整性,不校验 story_beat 位置。
+     * 保留给历史调用方与单元测试。
+     */
     public OutlineParseResult.ValidationResult validate(OutlineParseResult outline) {
+        return validate(outline, 0, 0);
+    }
+
+    /**
+     * 带章节位置的完整校验。
+     * @param chapterNo 当前章号(>0 时启用 story_beat 位置校验)
+     * @param totalChapters 全书总章数(>0 时启用位置校验;<=0 时只校验 story_beat 枚举合法性)
+     */
+    public OutlineParseResult.ValidationResult validate(OutlineParseResult outline,
+                                                        int chapterNo, int totalChapters) {
         List<String> errors = new ArrayList<>();
 
         if (outline == null) {
@@ -60,8 +83,98 @@ public class OutlineStructureValidator {
             errors.add("power_progression 缺失");
         }
 
+        validateStoryBeat(outline.getStoryBeat(), chapterNo, totalChapters, errors);
+
         return OutlineParseResult.ValidationResult.builder()
                 .valid(errors.isEmpty()).errors(errors).build();
+    }
+
+    /**
+     * story_beat 校验:枚举合法性 + (可选)位置匹配。
+     * 与 ai-worker 的 _compute_beat_instruction(main.py)位置→beat 映射对齐,
+     * 在 LLM 不遵守 prompt 软约束时形成确定性二次校验。
+     */
+    private void validateStoryBeat(String storyBeat, int chapterNo, int totalChapters, List<String> errors) {
+        if (isBlank(storyBeat)) {
+            // story_beat 非必填(历史大纲可能缺),不强求;留待 LLM 审查把关
+            return;
+        }
+        String normalized = storyBeat.trim().toLowerCase().replace("-", "_").replace(" ", "_");
+        if (!VALID_STORY_BEATS.contains(normalized)) {
+            errors.add("story_beat 非法枚举值: " + storyBeat
+                    + "(合法: catalyst/midpoint/all_is_lost/finale/rising_action/transition 等)");
+            return;
+        }
+        // 位置匹配:仅在 chapterNo 与 totalChapters 都有效时启用
+        if (chapterNo <= 0 || totalChapters <= 0) {
+            return;
+        }
+        String expected = expectedBeatForPosition(chapterNo, totalChapters);
+        if (expected == null) {
+            return;
+        }
+        if (!isAcceptableBeat(normalized, expected)) {
+            errors.add(String.format(
+                    "story_beat 位置不匹配: 第%d章(共%d章)应为「%s」附近节拍,实际为「%s」",
+                    chapterNo, totalChapters, expected, normalized));
+        }
+    }
+
+    /**
+     * 按章节在全卷中的位置,强制对应叙事节拍(镜像 ai-worker _compute_beat_instruction)。
+     * 返回 null 表示该位置无强制节拍(上升期等宽容区)。
+     */
+    static String expectedBeatForPosition(int chapterNo, int total) {
+        int n = chapterNo;
+        int tot = total > 0 ? total : 20;
+        if (n == 1 || n == 2) {
+            return "catalyst";           // 开端
+        }
+        if (n >= tot) {
+            return "finale";              // 终局
+        }
+        if (n >= tot - 1) {
+            return "finale";              // 终局高潮
+        }
+        if (n >= tot - 2) {
+            return "all_is_lost";         // 至暗时刻
+        }
+        if (n >= tot - 4) {
+            return "dark_night";          // 低谷反弹
+        }
+        if (n == Math.max(3, tot / 2)) {
+            return "midpoint";            // 中点转折(仅此1章)
+        }
+        return null;                      // 上升期:无强制
+    }
+
+    /**
+     * 位置匹配的宽容规则:允许"期望节拍"及其相邻节拍。
+     * 例如中点章期望 midpoint,bad_guys_close_in/all_is_lost 等转折型也可接受;
+     * 但中点章填 transition(纯过渡)或 setup(铺垫)等非转折节拍则拒绝。
+     * 这样既防止注水腰,又容忍 LLM 在转折点附近的合理偏移。
+     */
+    private static boolean isAcceptableBeat(String actual, String expected) {
+        if (actual.equals(expected)) {
+            return true;
+        }
+        // 关键转折点位置,允许一组相邻转折型节拍
+        switch (expected) {
+            case "catalyst":
+                return actual.equals("opening_image") || actual.equals("setup")
+                        || actual.equals("theme_stated") || actual.equals("break_into_two");
+            case "midpoint":
+                return actual.equals("bad_guys_close_in") || actual.equals("fun_and_games");
+            case "all_is_lost":
+                return actual.equals("bad_guys_close_in") || actual.equals("dark_night")
+                        || actual.equals("dark_moment");
+            case "dark_night":
+                return actual.equals("all_is_lost") || actual.equals("break_into_three");
+            case "finale":
+                return actual.equals("break_into_three") || actual.equals("final_image");
+            default:
+                return true; // 上升期等宽容区,任何合法枚举都接受
+        }
     }
 
     private static boolean isBlank(String s) {

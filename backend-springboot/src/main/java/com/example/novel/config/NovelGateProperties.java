@@ -37,4 +37,14 @@ public class NovelGateProperties {
     private int outlineRaceCandidates = 3;
     /** 每轮正文候选数(Phase 2) */
     private int draftRaceCandidates = 3;
+    /**
+     * 伏笔闭环门禁模式:HARD(默认,critical>0 或 major>3 抛异常阻断 writer)
+     * 或 WARN(仅记录日志,继续生成)。
+     * 阶段3:此前门禁被刻意降级为 WARN,导致伏笔死结的章节照常写正文;恢复 HARD。
+     */
+    private String foreshadowGateMode = "HARD";
+
+    public boolean isForeshadowGateHard() {
+        return !"WARN".equalsIgnoreCase(foreshadowGateMode);
+    }
 }

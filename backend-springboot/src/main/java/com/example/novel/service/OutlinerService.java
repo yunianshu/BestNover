@@ -125,7 +125,9 @@ public class OutlinerService {
                 return null;
             }
             OutlineParseResult outline = mapToParseResult(parsedMap);
-            OutlineParseResult.ValidationResult validation = structureValidator.validate(outline);
+            // 阶段4:把 chapterNo/totalChapters 传给校验器,启用 story_beat 位置硬校验
+            OutlineParseResult.ValidationResult validation = structureValidator.validate(
+                    outline, chapterNo != null ? chapterNo : 0, totalChapters != null ? totalChapters : 0);
             if (!validation.isValid()) {
                 log.warn("候选生成: 本地结构校验失败: {}", validation.getErrors());
                 return null;
