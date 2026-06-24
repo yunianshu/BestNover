@@ -44,14 +44,24 @@ def parse_json(text: str) -> Any:
         text = re.sub(r"^```(?:json)?\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
         text = text.strip()
+
+    def _coerce(value: Any) -> Any:
+        """章节写作期望 JSON 对象(dict)。LLM 偶尔返回数组(如 [{...}])，
+        此时取第一个元素；若仍是数组则抛错触发上层重试。"""
+        if isinstance(value, list):
+            if len(value) == 1 and isinstance(value[0], dict):
+                return value[0]
+            raise ValueError(f"LLM 返回了 JSON 数组而非对象，无法解析为章节: {str(value)[:200]}")
+        return value
+
     try:
-        return json.loads(text)
+        return _coerce(json.loads(text))
     except Exception:
         pass
     extracted = _extract_balanced_json(text)
     if extracted:
         try:
-            return json.loads(extracted)
+            return _coerce(json.loads(extracted))
         except Exception:
             pass
     raise ValueError(f"无法解析 JSON: {text[:500]}")

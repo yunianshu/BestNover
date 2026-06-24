@@ -113,6 +113,106 @@ public class ContextPackService {
         return pack.getContent() != null ? pack.getContent() : "";
     }
 
+    /**
+     * 为某章【实时重建】上下文内容。修复连贯性缺陷(发现#11)：
+     * 自动化逐章生成时复用同一份早期 context pack，其中"最近章节摘要"恒为旧值/空，
+     * 导致 writer 失去跨章信号、每章漂移。本方法不落库，按当前 DB 状态重新组装，
+     * 并注入：①真实章号强约束 ②前章正文摘要(取实际正文截断，非空 summary) ③角色/伏笔当前态。
+     */
+    @Transactional(readOnly = true)
+    public String buildFreshContent(Long projectId, Integer chapterNo) {
+        Project project = projectRepository.findById(projectId)
+            .orElseThrow(() -> new NotFoundException("Project not found: " + projectId));
+
+        StringBuilder content = new StringBuilder();
+        content.append("# 本次 AI 任务上下文包\n\n");
+        content.append("## 〇、章节锁定(必须遵守)\n");
+        content.append("- 当前正写作的是【第 ").append(chapterNo).append(" 章】。正文标题必须写「第")
+            .append(chapterNo).append("章」或具象标题，**严禁写成「第1章」「第一章」**(那会破坏全书章节顺序)。\n");
+        content.append("- 本章是全书第 ").append(chapterNo).append(" 章，前 ").append(Math.max(0, chapterNo - 1))
+            .append(" 章已写完，本章必须**接续**前文剧情推进，不得重开新案或重复开场。\n\n");
+
+        content.append("## 一、任务说明\n");
+        content.append("- 项目：").append(project.getName()).append(" (id=").append(projectId).append(")\n");
+        content.append("- 当前章节号：").append(chapterNo).append("\n");
+        content.append("- 风格：").append(project.getStyle() != null ? project.getStyle() : "").append("\n\n");
+
+        // 小说圣经
+        List<Bible> bibles = bibleRepository.findByProjectIdOrderByPriorityDesc(projectId);
+        if (!bibles.isEmpty()) {
+            content.append("## 二、小说圣经(最高规则，不得违背)\n");
+            for (Bible b : bibles) {
+                if (Boolean.TRUE.equals(b.getIsLocked()) || (b.getPriority() != null && b.getPriority() >= 5)) {
+                    content.append("### ").append(b.getTitle()).append("\n")
+                        .append("[").append(b.getSectionType()).append("] ").append(b.getContent()).append("\n\n");
+                }
+            }
+        }
+
+        // 主角档案锁定 + 前章正文摘要(取真实正文截断)
+        List<Character> characters = characterRepository.findByProjectId(projectId);
+        content.append("## 三、角色档案(锁定，全程不得变更核心属性)\n");
+        for (Character c : characters) {
+            content.append("### ").append(c.getName())
+                .append(c.getRoleType() != null ? "(" + c.getRoleType() + ")" : "").append("\n");
+            if (c.getDescription() != null) content.append("- 外貌/身份：").append(c.getDescription()).append("\n");
+            if (c.getPersonality() != null) content.append("- 性格：").append(c.getPersonality()).append("\n");
+            if (c.getMotivation() != null) content.append("- 动机：").append(c.getMotivation()).append("\n");
+            if (c.getForbiddenChanges() != null)
+                content.append("- 【禁止变更】：").append(c.getForbiddenChanges()).append("\n");
+            // 最新角色状态
+            characterStateRepository.findFirstByProjectIdAndCharacterIdOrderByCreatedAtDesc(projectId, c.getId())
+                .ifPresent(state -> content.append("- 当前状态：位置=").append(n(state.getCurrentLocation()))
+                    .append(" 心理=").append(n(state.getMentalState()))
+                    .append(" 已知=").append(n(state.getKnownInformation())).append("\n"));
+            content.append("\n");
+        }
+
+        // 前章正文摘要(关键：用真实正文截断，解决 recent_summary 为空问题)
+        List<Chapter> recentChapters = chapterRepository.findByProjectIdAndChapterNoLessThanOrderByChapterNoDesc(
+            projectId, chapterNo != null ? chapterNo : Integer.MAX_VALUE);
+        if (!recentChapters.isEmpty()) {
+            content.append("## 四、前章正文(逐章阅读以保持连贯，本章必须紧接最后一章结尾)\n");
+            int shown = 0;
+            for (Chapter c : recentChapters) {
+                if (shown++ >= 3) break;
+                String full = c.getContent() != null ? c.getContent() : "";
+                // 摘要=开头200字+结尾300字(保留开场与钩子)，若 summary 非空优先
+                String summary = c.getSummary();
+                String excerpt;
+                if (summary != null && !summary.isBlank()) {
+                    excerpt = summary;
+                } else if (full.length() > 600) {
+                    excerpt = full.substring(0, 200) + "\n……(中略)……\n" + full.substring(full.length() - 300);
+                } else {
+                    excerpt = full;
+                }
+                content.append("### 第").append(c.getChapterNo()).append("章正文摘要\n")
+                    .append(excerpt).append("\n\n");
+            }
+        }
+
+        // 未回收伏笔(当前真实状态)
+        List<Foreshadowing> foreshadowings = foreshadowingRepository.findByProjectIdAndCurrentStatusNot(
+            projectId, ForeshadowingStatus.已回收);
+        if (!foreshadowings.isEmpty()) {
+            content.append("## 五、伏笔台账(当前状态，按编号推进，禁止重复埋设已埋伏笔)\n");
+            for (Foreshadowing f : foreshadowings) {
+                content.append("- ").append(f.getCode()).append(" ").append(f.getTitle())
+                    .append(" | 状态=").append(f.getCurrentStatus())
+                    .append(" | 埋设于第").append(f.getPlantedChapterNo()).append("章")
+                    .append(" | 预计回收第").append(f.getExpectedPayoffChapterNo()).append("章");
+                if (f.getNotes() != null && !f.getNotes().isBlank())
+                    content.append(" | 备注：").append(f.getNotes());
+                content.append("\n");
+            }
+            content.append("\n");
+        }
+
+        return content.toString();
+    }
+
+
     @Transactional
     public void updateContent(Long id, Map<String, Object> payload) {
         ContextPack pack = contextPackRepository.findById(id)

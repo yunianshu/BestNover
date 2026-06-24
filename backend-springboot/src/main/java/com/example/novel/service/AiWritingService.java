@@ -33,6 +33,7 @@ public class AiWritingService {
     private final JobService jobService;
     private final AiWorkerConfig aiWorkerConfig;
     private final AiWorkerClient aiWorkerClient;
+    private final ContextPackService contextPackService;
 
     @Transactional
     public AiWriteChapterResponse writeChapter(Long projectId, AiWriteChapterRequest request) {
@@ -42,6 +43,15 @@ public class AiWritingService {
         Integer chapterNo = request.getChapterNo() != null ? request.getChapterNo() : pack.getChapterNo();
 
         Chapter chapter = findOrCreateChapter(projectId, chapterNo);
+        // 修复连贯性缺陷(发现#11)：pack.content 是章节创建时的快照，逐章复用会失去
+        // 前章正文/角色状态/伏笔当前态。每章写作前实时重建含真实跨章信号的上下文。
+        try {
+            String fresh = contextPackService.buildFreshContent(projectId, chapterNo);
+            pack.setContent(fresh);
+        } catch (Exception e) {
+            log.warn("buildFreshContent failed for project {} chapter {}, falling back to pack snapshot: {}",
+                projectId, chapterNo, e.getMessage());
+        }
         return writeOrQueueChapter(projectId, chapter, pack, chapterNo, request.getMode());
     }
 
