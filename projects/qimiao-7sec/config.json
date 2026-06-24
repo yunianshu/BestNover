@@ -1,0 +1,11 @@
+{
+  "total_chapters": 20,
+  "title": "七秒记忆",
+  "reviewer": {
+    "min_score": 8.5
+  },
+  "book_reviewer": {
+    "workers": 5
+  },
+  "mmx_path": ""
+}
