@@ -1,6 +1,6 @@
 {
   "status": "completed",
-  "checked_at": "2026-06-24 13:29:01",
+  "checked_at": "2026-06-24 13:50:18",
   "total_chapters": 20,
   "artifact_counts": {
     "outline": 20,
@@ -11,10 +11,10 @@
   },
   "final_ok_count": 0,
   "review_ok_count": 0,
-  "total_words": 101306,
-  "average_words": 5065.3,
+  "total_words": 101215,
+  "average_words": 5060.75,
   "min_words": 3876,
-  "max_words": 8107,
+  "max_words": 8073,
   "average_review_score": 7.25,
   "min_review_score": 6.2,
   "max_review_score": 8.8,
@@ -484,7 +484,7 @@
     {
       "chapter": 1,
       "title": "第一章 雨夜残响",
-      "words": 4931,
+      "words": 4935,
       "grade": "warn",
       "final_ok": false,
       "review_score": 8.8,
@@ -510,7 +510,7 @@
     {
       "chapter": 3,
       "title": "失忆的童年",
-      "words": 4659,
+      "words": 4658,
       "grade": "warn",
       "final_ok": false,
       "review_score": 7.8,
@@ -523,7 +523,7 @@
     {
       "chapter": 4,
       "title": "",
-      "words": 5186,
+      "words": 5185,
       "grade": "ok",
       "final_ok": true,
       "review_score": 6.8,
@@ -558,7 +558,7 @@
     {
       "chapter": 7,
       "title": "倒计时",
-      "words": 6062,
+      "words": 6059,
       "grade": "ok",
       "final_ok": true,
       "review_score": 7.6,
@@ -569,7 +569,7 @@
     {
       "chapter": 8,
       "title": "倒计时",
-      "words": 4858,
+      "words": 4855,
       "grade": "warn",
       "final_ok": false,
       "review_score": 7.8,
@@ -582,7 +582,7 @@
     {
       "chapter": 9,
       "title": "",
-      "words": 4421,
+      "words": 4420,
       "grade": "warn",
       "final_ok": false,
       "review_score": 7.8,
@@ -606,7 +606,7 @@
     {
       "chapter": 11,
       "title": "七秒残响",
-      "words": 4507,
+      "words": 4503,
       "grade": "warn",
       "final_ok": false,
       "review_score": 7.2,
@@ -619,7 +619,7 @@
     {
       "chapter": 12,
       "title": "残响深处",
-      "words": 4398,
+      "words": 4395,
       "grade": "warn",
       "final_ok": false,
       "review_score": 6.8,
@@ -632,7 +632,7 @@
     {
       "chapter": 13,
       "title": "身份之匣",
-      "words": 5150,
+      "words": 5142,
       "grade": "ok",
       "final_ok": true,
       "review_score": 7.4,
@@ -643,7 +643,7 @@
     {
       "chapter": 14,
       "title": "",
-      "words": 5273,
+      "words": 5267,
       "grade": "ok",
       "final_ok": true,
       "review_score": 6.8,
@@ -654,7 +654,7 @@
     {
       "chapter": 15,
       "title": "暗流",
-      "words": 4315,
+      "words": 4308,
       "grade": "warn",
       "final_ok": false,
       "review_score": 7.0,
@@ -667,7 +667,7 @@
     {
       "chapter": 16,
       "title": "冰层之下",
-      "words": 4402,
+      "words": 4395,
       "grade": "warn",
       "final_ok": false,
       "review_score": 7.2,
@@ -680,7 +680,7 @@
     {
       "chapter": 17,
       "title": "旧城逃亡",
-      "words": 5009,
+      "words": 5007,
       "grade": "ok",
       "final_ok": true,
       "review_score": 6.2,
@@ -691,7 +691,7 @@
     {
       "chapter": 18,
       "title": "疗养院地下的回声",
-      "words": 5568,
+      "words": 5560,
       "grade": "ok",
       "final_ok": true,
       "review_score": 6.2,
@@ -702,7 +702,7 @@
     {
       "chapter": 19,
       "title": "",
-      "words": 8107,
+      "words": 8073,
       "grade": "ok",
       "final_ok": true,
       "review_score": 6.8,
@@ -713,7 +713,7 @@
     {
       "chapter": 20,
       "title": "回声之底",
-      "words": 3986,
+      "words": 3979,
       "grade": "warn",
       "final_ok": false,
       "review_score": 7.0,
