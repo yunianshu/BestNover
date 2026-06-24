@@ -4,7 +4,7 @@
   "name_fixes": 0,
   "year_fixes": 0,
   "pronoun_fixes": 0,
-  "title_fixed": true
+  "title_fixed": false
  },
  {
   "chapter": 2,
@@ -16,20 +16,20 @@
  {
   "chapter": 3,
   "name_fixes": 0,
-  "year_fixes": 1,
+  "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 4,
-  "name_fixes": 1,
+  "name_fixes": 0,
   "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 5,
-  "name_fixes": 2,
+  "name_fixes": 0,
   "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
@@ -43,21 +43,21 @@
  },
  {
   "chapter": 7,
-  "name_fixes": 3,
+  "name_fixes": 0,
   "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 8,
-  "name_fixes": 3,
+  "name_fixes": 0,
   "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 9,
-  "name_fixes": 1,
+  "name_fixes": 0,
   "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
@@ -71,72 +71,72 @@
  },
  {
   "chapter": 11,
-  "name_fixes": 2,
-  "year_fixes": 5,
+  "name_fixes": 0,
+  "year_fixes": 1,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 12,
-  "name_fixes": 3,
-  "year_fixes": 7,
-  "pronoun_fixes": 0,
-  "title_fixed": false
- },
- {
-  "chapter": 13,
-  "name_fixes": 5,
-  "year_fixes": 7,
-  "pronoun_fixes": 0,
-  "title_fixed": false
- },
- {
-  "chapter": 14,
-  "name_fixes": 6,
+  "name_fixes": 0,
   "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
+  "chapter": 13,
+  "name_fixes": 0,
+  "year_fixes": 0,
+  "pronoun_fixes": 0,
+  "title_fixed": false
+ },
+ {
+  "chapter": 14,
+  "name_fixes": 0,
+  "year_fixes": 2,
+  "pronoun_fixes": 0,
+  "title_fixed": false
+ },
+ {
   "chapter": 15,
-  "name_fixes": 7,
-  "year_fixes": 3,
+  "name_fixes": 0,
+  "year_fixes": 0,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 16,
-  "name_fixes": 7,
-  "year_fixes": 3,
+  "name_fixes": 0,
+  "year_fixes": 1,
   "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 17,
-  "name_fixes": 2,
-  "year_fixes": 3,
-  "pronoun_fixes": 99,
+  "name_fixes": 0,
+  "year_fixes": 1,
+  "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 18,
-  "name_fixes": 8,
-  "year_fixes": 6,
-  "pronoun_fixes": 134,
+  "name_fixes": 0,
+  "year_fixes": 0,
+  "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 19,
-  "name_fixes": 34,
-  "year_fixes": 13,
-  "pronoun_fixes": 144,
+  "name_fixes": 0,
+  "year_fixes": 0,
+  "pronoun_fixes": 0,
   "title_fixed": false
  },
  {
   "chapter": 20,
-  "name_fixes": 7,
-  "year_fixes": 1,
-  "pronoun_fixes": 65,
+  "name_fixes": 0,
+  "year_fixes": 0,
+  "pronoun_fixes": 0,
   "title_fixed": false
  }
 ]
