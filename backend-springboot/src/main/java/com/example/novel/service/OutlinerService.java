@@ -108,8 +108,9 @@ public class OutlinerService {
     private OutlineRaceService.GeneratedCandidate generateSingleCandidate(
             String context, Integer chapterNo, String prevSummaries, String feedback) {
         try {
+            Integer totalChapters = parseTotalChaptersFromContext(context);
             Map<String, Object> resp = aiWorkerClient.syncGenerateOutline(
-                    context, chapterNo, prevSummaries, feedback);
+                    context, chapterNo, prevSummaries, feedback, totalChapters);
             String outlineText = (String) resp.getOrDefault("outline_text", "");
             Object parsed = resp.get("parsed");
             java.util.Map<String, Object> parsedMap = null;
@@ -220,5 +221,22 @@ public class OutlinerService {
     private static String truncate(String s, int max) {
         if (s == null) return "";
         return s.length() > max ? s.substring(0, max) + "..." : s;
+    }
+
+    /** 从上下文包中解析全书总章数(总纲里通常含"全书20章"等表述),用于节奏分布。
+     *  匹配优先级:"全书NN章" > "NN章总纲" > "共NN章" > 缺省 null。 */
+    private Integer parseTotalChaptersFromContext(String context) {
+        if (context == null || context.isBlank()) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("全书\\s*(\\d{1,3})\\s*章|(\\d{1,3})\\s*章总纲|共\\s*(\\d{1,3})\\s*章")
+                .matcher(context);
+        if (m.find()) {
+            for (int i = 1; i <= 3; i++) {
+                if (m.group(i) != null) {
+                    try { return Integer.parseInt(m.group(i)); } catch (NumberFormatException ignore) {}
+                }
+            }
+        }
+        return null;
     }
 }

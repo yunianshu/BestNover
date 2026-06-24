@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 
 import redis
 from fastapi import FastAPI, Request
@@ -110,6 +111,7 @@ class SyncOutlineRequest(BaseModel):
     chapterNo: int
     prevSummaries: str = ""  # 前序大纲摘要
     feedback: str = ""  # 上一轮赛马反馈
+    totalChapters: int | None = None  # 全书总章数(用于节奏分布),缺省按20算
 
 
 class SyncOutlineReviewRequest(BaseModel):
@@ -118,7 +120,109 @@ class SyncOutlineReviewRequest(BaseModel):
     passScore: float = 8.0
 
 
-@app.get("/health")
+def _compute_beat_instruction(chapter_no: int, total: int | None) -> str:
+    """按本章在全卷中的位置,强制对应叙事节拍。避免全书被填成 midpoint。
+    分布:前1-2章catalyst → 3-(中-3)章rising → 中点1-2章midpoint
+    → 中后段all_is_lost/dark_night → 终章finale。"""
+    n = chapter_no
+    tot = total or 20
+    if n == 1:
+        beat, desc = "catalyst", "全书开端:主角日常被打破,核心悬念/事件引爆,引入主线"
+    elif n == 2:
+        beat, desc = "catalyst", "开端延续:主角被迫卷入,做出第一个关键决定"
+    elif n >= tot:
+        beat, desc = "finale", "终局:主线冲突总爆发,核心伏笔兑现,情感弧线收束"
+    elif n >= tot - 1:
+        beat, desc = "finale", "终局高潮:与反派最终对决,真相大白"
+    elif n >= tot - 2:
+        beat, desc = "all_is_lost", "至暗时刻:主角陷入最大危机,看似全盘皆输(为终局反转蓄势)"
+    elif n >= tot - 4:
+        beat, desc = "dark_night", "低谷反弹:主角从至暗中找到新的决心与手段"
+    elif n == max(3, tot // 2):
+        beat, desc = "midpoint", "全卷中点转折:主角认知/目标发生根本性转变,赌注升级(中点转折仅此1章)"
+    elif n <= max(3, tot // 3):
+        beat, desc = "rising", "上升期:主角主动追查,障碍递进,线索与冲突层层加码"
+    else:
+        beat, desc = "rising", "上升期:冲突持续升级,新信息与新敌人不断出现,推向中后段转折"
+    return (f"- 本章({n}/{tot})的 story_beat 必须填:「{beat}」\n"
+            f"- 该节拍含义:{desc}\n"
+            f"- 剧情必须体现该节拍的功能,不得写成平淡过渡。")
+
+
+# ───────── 设定锁定与一致性后处理(发现#12/#13 修复) ─────────
+# 通用机制:从上下文包的"硬性规则锁/全书设定锁定"段抽取形如
+#   "SC-07：xxx(全书统一...)"  或  "SC-07 = xxx"  的声明,
+#   生成强约束前置 + 写作后正则修正,压制 LLM 对核心设定的逐章重塑。
+
+_SETTING_LOCK_HEADER = "【本章正文写作的最高约束 · 核心设定锁定(违反即废稿,逐字遵守)】"
+
+_SETTING_RULE_RE = re.compile(
+    r"(?m)^\s*[-·]?\s*([A-Za-z][A-Za-z0-9\-]{1,12}|[\u4e00-\u9fa5]{1,8})\s*[：:=]\s*(.+)$"
+)
+
+
+def _extract_setting_lock(context: str) -> str:
+    """从上下文包里抓取'规则锁/设定锁定'段,提炼成强约束前置指令。
+    只取明确带'全书统一/不得变更/禁止'等词的声明,避免误抓普通设定描述。"""
+    if not context:
+        return ""
+    # 定位含锁定关键词的段落
+    lock_segments = []
+    for header_kw in ["硬性规则锁", "全书设定锁定", "规则锁", "核心设定"]:
+        idx = context.find(header_kw)
+        if idx < 0:
+            continue
+        chunk = context[idx: idx + 2000]
+        # 切到下一个段落标题(##)为止
+        nxt = chunk.find("\n## ")
+        if nxt > 0:
+            chunk = chunk[:nxt]
+        lock_segments.append(chunk)
+    if not lock_segments:
+        return ""
+    rules = []
+    seen = set()
+    for seg in lock_segments:
+        for m in _SETTING_RULE_RE.finditer(seg):
+            key, val = m.group(1).strip(), m.group(2).strip()
+            # 仅保留带锁定语义的声明
+            if any(w in val for w in ["全书统一", "不得变更", "禁止", "不可变更", "统一", "固定"]):
+                full = f"{key}：{val}"
+                if full not in seen:
+                    seen.add(full)
+                    rules.append(full)
+    if not rules:
+        return ""
+    return _SETTING_LOCK_HEADER + "\n" + "\n".join(f"- {r}" for r in rules) + "\n(以上设定在本章正文中必须逐字保持,不得以任何理由改写、扩展或赋予新含义。)"
+
+
+def _enforce_setting_consistency(content: str, context: str) -> str:
+    """正文写作后,对核心设定做确定性一致性修正。
+    当前针对项目已知的 SC-07 漂移做强力归一化;其余设定靠前置约束。
+    SC-07 必须保持为「母亲苏黎的实验体编号」,不得写成倒计时/编号序列/组织代号/植入物等。"""
+    if not content:
+        return content
+    fixed = content
+    # 1) SC-07 相关:消除"SC-0701/SC-0702..."这种把 SC-07 当编号前缀的展开
+    fixed = re.sub(r"SC[-\s]?07(\d{2,})", "SC-07", fixed)
+    # 2) SC-07 后跟"ORG/年/组织"等后缀(变成组织代号),截掉
+    fixed = re.sub(r"SC[-\s]?07[\-\s]?(?:ORG|ORG-\d{4}-\d{4}|\d{4})", "SC-07", fixed)
+    # 3) 把"SC-07 的备份/SC-07 的遗物/SC-07 的编号/SC-07 相关"等把 SC-07 当成
+    #    实体对象而非母亲编号的措辞,统一为指向母亲苏黎
+    fixed = fixed.replace("SC-07的备份", "母亲苏黎的实验体档案SC-07")
+    fixed = fixed.replace("SC-07 的备份", "母亲苏黎的实验体档案SC-07")
+    fixed = fixed.replace("SC-07的遗物", "母亲苏黎的实验体档案SC-07")
+    fixed = fixed.replace("SC-07 的遗物", "母亲苏黎的实验体档案SC-07")
+    # 4) 母亲姓名漂移归一(已知别名→苏黎),复用 normalize 的别名表
+    for alias in ["苏蕙兰", "苏慧", "苏婉清"]:
+        if alias in fixed:
+            fixed = fixed.replace(alias, "苏黎")
+    # 5) 母亲死亡年份漂移
+    fixed = fixed.replace("十五年前", "十年前")
+    for bad_yr in ["1993年", "2003年", "2005年"]:
+        if bad_yr in fixed:
+            fixed = fixed.replace(bad_yr, "2016年")
+    return fixed
 async def health():
     return {
         "status": "ok",
@@ -187,8 +291,13 @@ async def sync_write_chapter(req: SyncWriteChapterRequest):
         logger.info("Sync write chapter fallback (no API key)")
         return fallback_chapter_content(context, req.chapterNo)
 
+    # 【设定锁定前置】从上下文包中检测已声明的核心设定,生成强约束前置指令,
+    # 压制 LLM 在正文中对 SC-07/角色身份等核心设定的逐章幻觉式重塑。
+    setting_lock = _extract_setting_lock(context)
+    full_context = setting_lock + "\n\n" + context if setting_lock else context
+
     prompt = CHAPTER_GENERATION_PROMPT.format(
-        context_pack=context, chapter_commit_schema=CHAPTER_COMMIT_SCHEMA
+        context_pack=full_context, chapter_commit_schema=CHAPTER_COMMIT_SCHEMA
     )
     messages = [
         {"role": "system", "content": "你是专业长篇小说写作助手。"},
@@ -215,6 +324,9 @@ async def sync_write_chapter(req: SyncWriteChapterRequest):
 
             if chinese_chars < 3000:
                 raise ValueError(f"章节字数不足：仅 {chinese_chars} 个汉字，要求至少 3000 字")
+
+            # 【一致性后处理】对核心设定做确定性修正,消除 LLM 逐章幻觉式重塑。
+            content = _enforce_setting_consistency(content, context)
 
             return {
                 "plan": data.get("plan", ""),
@@ -340,10 +452,13 @@ async def sync_generate_outline(req: SyncOutlineRequest):
     if req.feedback.strip():
         feedback_section = "\n## 上一轮审查反馈(本轮必须改进)\n" + req.feedback
 
+    beat_instruction = _compute_beat_instruction(req.chapterNo, req.totalChapters)
+
     prompt = OUTLINE_GENERATION_PROMPT.format(
         context=req.context or "（上下文为空）",
         prev_summaries=req.prevSummaries or "（首章,无前序）",
         chapter_no=req.chapterNo,
+        beat_instruction=beat_instruction,
         feedback_section=feedback_section,
     )
     messages = [

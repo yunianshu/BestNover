@@ -13,6 +13,11 @@ OUTLINE_GENERATION_PROMPT = """你是资深长篇网络小说的结构编辑。�
 - 生成具体、可执行的剧情大纲,不是抽象描述
 - 必须承接前章,为后章铺垫
 
+## 【最高优先级】本章结构节拍(必须严格遵守)
+{beat_instruction}
+story_beat 字段必须填上述指定值,不得自由发挥,不得全书写成 midpoint。
+全卷节奏必须起伏:catalyst(开端)→rising(上升)→midpoint(中点转折,仅1-2章)→all_is_lost(至暗时刻)→finale(终局)。
+
 请输出严格 JSON(不要 markdown 代码块,不要解释文字):
 {{
   "title": "章节标题",
@@ -37,5 +42,6 @@ OUTLINE_GENERATION_PROMPT = """你是资深长篇网络小说的结构编辑。�
 3. foreshadowing_field 不得为空,必须埋设或回收伏笔
 4. power_progression 不得为空
 5. chapter_hook 必须是未决冲突,禁止模板化悬念句
+6. story_beat 必须等于上面「最高优先级」指定的节拍,不得写成其他值
 {feedback_section}
 """
