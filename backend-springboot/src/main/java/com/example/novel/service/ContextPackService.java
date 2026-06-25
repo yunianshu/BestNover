@@ -194,9 +194,49 @@ public class ContextPackService {
             }
         }
 
-        // 前章已用事件模式(去重约束,避免正文层事件循环)
+        // 所有 FINAL 大纲(本章 + 前章共用一次查询)
         List<NovelOutline> prevOutlines = outlineRepository.findByProjectIdAndStatusOrderByIdAsc(
             projectId, OutlineStatus.FINAL);
+
+        // 本章大纲(必须执行,禁止偏离)——#正文循环修复:此前 buildFreshContent 只注入前章
+        // 大纲做去重,从未注入本章 FINAL 大纲,writer 拿不到"本章该写什么",退回保守续写导致
+        // "行动→遇袭→救援"等结构循环。现注入 chapterGoal/keyEvents/storyBeat/payoffDesign。
+        NovelOutline currentOutline = prevOutlines.stream()
+            .filter(o -> chapterNo != null && chapterNo.equals(o.getChapterNo()))
+            .findFirst().orElse(null);
+        if (currentOutline != null) {
+            content.append("## 四甲、本章大纲(本章必须执行,禁止偏离本节列出的关键事件)\n");
+            content.append("下面是本章已过审的大纲。正文**必须围绕**这些关键事件推进,"
+                + "逐条落实,不得跳过、不得替换为其他事件。这是本章剧情的唯一权威蓝图。\n\n");
+            if (currentOutline.getChapterGoal() != null && !currentOutline.getChapterGoal().isBlank()) {
+                content.append("### 本章目标\n").append(currentOutline.getChapterGoal()).append("\n\n");
+            }
+            String keyEv = extractKeyEventsText(currentOutline.getKeyEvents());
+            if (keyEv != null && !keyEv.isBlank()) {
+                content.append("### 本章关键事件(逐条执行,顺序可调但不得遗漏/替换)\n");
+                for (String ev : keyEv.split("；")) {
+                    if (!ev.isBlank()) {
+                        content.append("- ").append(ev).append("\n");
+                    }
+                }
+                content.append("\n");
+            }
+            if (currentOutline.getStoryBeat() != null && !currentOutline.getStoryBeat().isBlank()) {
+                content.append("### 本章节拍\n").append(currentOutline.getStoryBeat())
+                    .append("(全书结构位置,决定本章的叙事基调与转折强度)\n\n");
+            }
+            if (currentOutline.getPayoffDesign() != null && !currentOutline.getPayoffDesign().isBlank()) {
+                content.append("### 本章回收设计\n").append(currentOutline.getPayoffDesign()).append("\n\n");
+            }
+            if (currentOutline.getLocation() != null && !currentOutline.getLocation().isBlank()) {
+                content.append("### 本章场景\n").append(currentOutline.getLocation()).append("\n\n");
+            }
+            if (currentOutline.getChapterHook() != null && !currentOutline.getChapterHook().isBlank()) {
+                content.append("### 本章结尾钩子\n").append(currentOutline.getChapterHook()).append("\n\n");
+            }
+        }
+
+        // 前章已用事件模式(去重约束,避免正文层事件循环)
         List<NovelOutline> recentOutlines = prevOutlines.stream()
             .filter(o -> o.getChapterNo() != null && o.getChapterNo() < chapterNo)
             .sorted(java.util.Comparator.comparing(NovelOutline::getChapterNo).reversed())
@@ -207,17 +247,8 @@ public class ContextPackService {
             content.append("下面是最近几章已发生的关键事件。本章正文**不得重复**这些事件模式"
                 + "(如:反复「遇袭→被救→揭示信息」、反复「读取尸体→能力反噬」、反复「母亲真相揭露」)。\n");
             for (NovelOutline o : recentOutlines) {
-                String events = o.getKeyEvents();
-                String ev = events;
-                // key_events 是 JSON 数组字符串,提取纯文本事件
-                if (events != null && !events.isBlank()) {
-                    java.util.List<String> items = new java.util.ArrayList<>();
-                    java.util.regex.Matcher m = java.util.regex.Pattern
-                        .compile("\"([^\"]{4,})\"").matcher(events);
-                    while (m.find()) items.add(m.group(1));
-                    ev = String.join("；", items);
-                }
-                if (ev.length() > 200) ev = ev.substring(0, 200) + "...";
+                String ev = extractKeyEventsText(o.getKeyEvents());
+                if (ev != null && ev.length() > 200) ev = ev.substring(0, 200) + "...";
                 content.append("- 第").append(o.getChapterNo()).append("章(")
                     .append(o.getStoryBeat() != null ? o.getStoryBeat() : "?").append("): ")
                     .append(ev).append("\n");
@@ -264,6 +295,24 @@ public class ContextPackService {
         }
 
         return content.toString();
+    }
+
+    /**
+     * 从 NovelOutline.keyEvents(jsonb JSON 数组字符串)提取纯文本事件,用"；"连接。
+     * key_events 可能是 ["事件A","事件B"] 或嵌套结构,这里只取引号内长度>=4的文本片段。
+     * 提取失败或入参为空时返回 null。
+     */
+    private static String extractKeyEventsText(String keyEvents) {
+        if (keyEvents == null || keyEvents.isBlank()) {
+            return null;
+        }
+        java.util.List<String> items = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("\"([^\"]{4,})\"").matcher(keyEvents);
+        while (m.find()) {
+            items.add(m.group(1));
+        }
+        return items.isEmpty() ? null : String.join("；", items);
     }
 
 
