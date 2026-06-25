@@ -147,7 +147,11 @@ public class OutlineStructureValidator {
 
     /**
      * 按章节在全卷中的位置,强制对应叙事节拍(镜像 ai-worker _compute_beat_instruction)。
-     * 返回 null 表示该位置无强制节拍(上升期等宽容区)。
+     *
+     * 节拍多样性修复:此前上升期(第3~tot-4章)一律返回 null(不强制),导致 LLM 全填
+     * rising_action,实测连续 25 章单调。现按周期性子结构细分,与 ai-worker 算法一致:
+     * 周期 P=max(5, round(tot/20)),周期内 pos 0~P-4→rising_action,
+     * pos P-3~P-2→fun_and_games,pos P-1→bad_guys_close_in。
      */
     static String expectedBeatForPosition(int chapterNo, int total) {
         int n = chapterNo;
@@ -170,7 +174,16 @@ public class OutlineStructureValidator {
         if (n == Math.max(3, tot / 2)) {
             return "midpoint";            // 中点转折(仅此1章)
         }
-        return null;                      // 上升期:无强制
+        // 上升期:周期性子结构(与 ai-worker _compute_beat_instruction 完全一致)
+        int p = Math.max(5, Math.round(tot / 20.0f));
+        int pos = (n - 3) % p;
+        if (pos == p - 1) {
+            return "bad_guys_close_in";   // 周期内小高潮
+        }
+        if (pos >= p - 3) {
+            return "fun_and_games";       // 上升期换节奏
+        }
+        return "rising_action";           // 上升期主线推进
     }
 
     /**
@@ -188,6 +201,18 @@ public class OutlineStructureValidator {
             case "catalyst":
                 return actual.equals("opening_image") || actual.equals("setup")
                         || actual.equals("theme_stated") || actual.equals("break_into_two");
+            case "rising_action":
+                // 上升期主线:容忍 LLM 在周期边界偏移到相邻节拍
+                return actual.equals("fun_and_games") || actual.equals("b_story")
+                        || actual.equals("debate") || actual.equals("bad_guys_close_in");
+            case "fun_and_games":
+                // 上升期换节奏:容忍偏移到相邻的上升/支线节拍
+                return actual.equals("rising_action") || actual.equals("b_story")
+                        || actual.equals("bad_guys_close_in");
+            case "bad_guys_close_in":
+                // 周期内小高潮:容忍偏移到张力型相邻节拍
+                return actual.equals("fun_and_games") || actual.equals("rising_action")
+                        || actual.equals("midpoint") || actual.equals("all_is_lost");
             case "midpoint":
                 return actual.equals("bad_guys_close_in") || actual.equals("fun_and_games");
             case "all_is_lost":
@@ -198,7 +223,7 @@ public class OutlineStructureValidator {
             case "finale":
                 return actual.equals("break_into_three") || actual.equals("final_image");
             default:
-                return true; // 上升期等宽容区,任何合法枚举都接受
+                return true; // 意外的 expected 值:宽容,留 LLM 审查把关
         }
     }
 

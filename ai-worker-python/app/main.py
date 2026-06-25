@@ -121,9 +121,17 @@ class SyncOutlineReviewRequest(BaseModel):
 
 
 def _compute_beat_instruction(chapter_no: int, total: int | None) -> str:
-    """按本章在全卷中的位置,强制对应叙事节拍。避免全书被填成 midpoint。
-    分布:前1-2章catalyst → 3-(中-3)章rising → 中点1-2章midpoint
-    → 中后段all_is_lost/dark_night → 终章finale。"""
+    """按本章在全卷中的位置,强制对应叙事节拍。避免全书被填成 midpoint 或单调 rising。
+    分布:前1-2章catalyst → 上升期(rising/fun_and_games/bad_guys_close_in 周期性起伏)
+    → 中点1-2章midpoint → 中后段all_is_lost/dark_night → 终章finale。
+
+    上升期细分(节拍多样性修复):此前的第3-(tot-4)章全判为 rising,
+    LLM 严格服从导致连续数十章单调 rising(实测第3-27章全 rising)。
+    现按周期 P = max(5, round(tot/20)) 细分,每周期内:
+      pos 0~P-4  → rising_action(主线推进,~60-70%)
+      pos P-3~P-2 → fun_and_games(换节奏:能力展示/支线/趣味,~20-30%)
+      pos P-1    → bad_guys_close_in(周期内小高潮:对手反击,~10%)
+    """
     n = chapter_no
     tot = total or 20
     if n == 1:
@@ -140,10 +148,22 @@ def _compute_beat_instruction(chapter_no: int, total: int | None) -> str:
         beat, desc = "dark_night", "低谷反弹:主角从至暗中找到新的决心与手段"
     elif n == max(3, tot // 2):
         beat, desc = "midpoint", "全卷中点转折:主角认知/目标发生根本性转变,赌注升级(中点转折仅此1章)"
-    elif n <= max(3, tot // 3):
-        beat, desc = "rising", "上升期:主角主动追查,障碍递进,线索与冲突层层加码"
     else:
-        beat, desc = "rising", "上升期:冲突持续升级,新信息与新敌人不断出现,推向中后段转折"
+        # 上升期:周期性子结构,避免数十章单调 rising
+        p = max(5, round(tot / 20))
+        pos = (n - 3) % p
+        if pos == p - 1:
+            beat, desc = "bad_guys_close_in", (
+                "周期内小高潮(上升期收束):反派/对手强力反击,主角处境急转直下,"
+                "前一阶段的进展被部分瓦解,迫使主角升级手段或改变策略")
+        elif pos >= p - 3:
+            beat, desc = "fun_and_games", (
+                "上升期换节奏:主角展示/试探新能力或手段,穿插支线或趣味互动,"
+                "在主线高压之间提供节奏缓冲,但不偏离主线目标")
+        else:
+            beat, desc = "rising_action", (
+                "上升期主线推进:主角主动追查,障碍递进,线索与冲突层层加码,"
+                "稳步积累势能,为周期末的对手反击蓄势")
     return (f"- 本章({n}/{tot})的 story_beat 必须填:「{beat}」\n"
             f"- 该节拍含义:{desc}\n"
             f"- 剧情必须体现该节拍的功能,不得写成平淡过渡。")

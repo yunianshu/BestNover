@@ -16,7 +16,7 @@ OUTLINE_GENERATION_PROMPT = """你是资深长篇网络小说的结构编辑。�
 ## 【最高优先级】本章结构节拍(必须严格遵守)
 {beat_instruction}
 story_beat 字段必须填上述指定值,不得自由发挥,不得全书写成 midpoint。
-全卷节奏必须起伏:catalyst(开端)→rising(上升)→midpoint(中点转折,仅1-2章)→all_is_lost(至暗时刻)→finale(终局)。
+全卷节奏必须起伏:catalyst(开端)→ 上升期(rising_action/fun_and_games/bad_guys_close_in 周期性起伏,禁止连续多章同节拍)→midpoint(中点转折,仅1-2章)→all_is_lost(至暗时刻)→finale(终局)。
 
 请输出严格 JSON(不要 markdown 代码块,不要解释文字):
 {{

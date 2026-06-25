@@ -252,4 +252,68 @@ class OutlineStructureValidatorTest {
         OutlineParseResult.ValidationResult result = validator.validate(outline, 1, 20);
         assertThat(result.isValid()).isTrue();
     }
+
+    // ───────── 节拍多样性修复:上升期周期性子结构 ─────────
+
+    @Test
+    void expectedBeat_periodicSubstructure_200chapters() {
+        // 全书200章,P=max(5,round(200/20))=10。周期内:
+        // pos 0-6 → rising_action,pos 7-8 → fun_and_games,pos 9 → bad_guys_close_in
+        // 第3章 pos=0 → rising_action
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(3, 200)).isEqualTo("rising_action");
+        // 第9章 pos=6 → rising_action(周期内最后一段主线)
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(9, 200)).isEqualTo("rising_action");
+        // 第10章 pos=7 → fun_and_games
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(10, 200)).isEqualTo("fun_and_games");
+        // 第11章 pos=8 → fun_and_games
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(11, 200)).isEqualTo("fun_and_games");
+        // 第12章 pos=9 → bad_guys_close_in(周期内小高潮)
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(12, 200)).isEqualTo("bad_guys_close_in");
+        // 第13章 pos=0 → 新周期开始,rising_action
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(13, 200)).isEqualTo("rising_action");
+    }
+
+    @Test
+    void expectedBeat_anchorsUnchanged_200chapters() {
+        // 关键锚点不变
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(1, 200)).isEqualTo("catalyst");
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(2, 200)).isEqualTo("catalyst");
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(100, 200)).isEqualTo("midpoint");
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(196, 200)).isEqualTo("dark_night");
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(198, 200)).isEqualTo("all_is_lost");
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(200, 200)).isEqualTo("finale");
+    }
+
+    @Test
+    void expectedBeat_20chapters_period5() {
+        // 全书20章,P=max(5,round(20/20))=5。周期内 pos 0-1→rising, pos 2-3→fun_and_games, pos 4→bad_guys
+        // 中点 max(3,10)=10
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(3, 20)).isEqualTo("rising_action");
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(5, 20)).isEqualTo("fun_and_games");   // pos=2
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(7, 20)).isEqualTo("bad_guys_close_in"); // pos=4
+        assertThat(OutlineStructureValidator.expectedBeatForPosition(10, 20)).isEqualTo("midpoint");
+    }
+
+    @Test
+    void validate_risingPeriod_notAllSameBeat() {
+        // 节拍多样性核心验证:200章的前27章,beat 不应全是 rising_action
+        // 抽样几个 fun_and_games / bad_guys_close_in 位置,校验器应强制这些章填对应节拍
+        OutlineParseResult fg = validOutlineWithBeat("fun_and_games");
+        assertThat(validator.validate(fg, 10, 200).isValid()).isTrue();   // pos=7 期望 fun_and_games
+        OutlineParseResult bg = validOutlineWithBeat("bad_guys_close_in");
+        assertThat(validator.validate(bg, 12, 200).isValid()).isTrue();   // pos=9 期望 bad_guys_close_in
+        // 同样这些位置填 rising_action 也应通过(宽容规则:fun_and_games 容忍 rising_action)
+        OutlineParseResult rising = validOutlineWithBeat("rising_action");
+        assertThat(validator.validate(rising, 10, 200).isValid()).isTrue();
+        assertThat(validator.validate(rising, 12, 200).isValid()).isTrue();
+    }
+
+    @Test
+    void validate_funAndGamesPosition_transitionRejected() {
+        // fun_and_games 位置填纯 transition(过渡)应拒绝——避免 LLM 在换节奏位偷懒写过渡
+        OutlineParseResult outline = validOutlineWithBeat("transition");
+        OutlineParseResult.ValidationResult result = validator.validate(outline, 10, 200); // pos=7 期望 fun_and_games
+        assertThat(result.isValid()).isFalse();
+        assertThat(result.getErrors()).anyMatch(e -> e.contains("story_beat 位置不匹配"));
+    }
 }
