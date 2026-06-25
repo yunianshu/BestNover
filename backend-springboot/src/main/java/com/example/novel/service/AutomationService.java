@@ -65,6 +65,7 @@ public class AutomationService {
         payload.put("mode", request.getMode() != null ? request.getMode() : "draft");
         payload.put("skipReviews", request.getSkipReviews() != null ? request.getSkipReviews() : false);
         payload.put("skipCommit", request.getSkipCommit() != null ? request.getSkipCommit() : false);
+        payload.put("outlineOnly", request.getOutlineOnly() != null ? request.getOutlineOnly() : false);
         return jobService.createJob("AUTOMATION", payload);
     }
 
@@ -111,6 +112,7 @@ public class AutomationService {
         String mode = request.getMode() != null ? request.getMode() : "draft";
         boolean skipReviews = Boolean.TRUE.equals(request.getSkipReviews());
         boolean skipCommit = Boolean.TRUE.equals(request.getSkipCommit());
+        boolean outlineOnly = Boolean.TRUE.equals(request.getOutlineOnly());
 
         int totalChapters = estimateTotalChapters(request.getProjectId());
 
@@ -182,6 +184,15 @@ public class AutomationService {
             } catch (Exception e) {
                 log.warn("Automation job {}: chapter {} 大纲生成异常(继续用 context_pack): {}",
                         jobId, chapterNo, e.getMessage());
+            }
+
+            // 纯大纲模式:跳过正文/审稿/commit,仅推进大纲(用于大纲质量端到端验证)
+            if (outlineOnly) {
+                log.info("Automation job {}: chapter {} outline-only 完成,跳过正文", jobId, chapterNo);
+                jobService.setJobStatus(jobId, "running",
+                    String.format("第 %d 章大纲完成（%d/%d）", chapterNo, completedChapters + 1, chapterCount),
+                    chapterNo, chapterCount, completedChapters + 1, null);
+                continue;
             }
 
             // Phase 0: DRAFT 阶段 stage 记录

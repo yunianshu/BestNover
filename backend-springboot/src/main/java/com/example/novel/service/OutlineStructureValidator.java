@@ -34,6 +34,28 @@ public class OutlineStructureValidator {
     );
 
     /**
+     * LLM 常见简写/别名 → 规范枚举(宽容归一化)。
+     * 背景:LLM 经常输出 "rising" 而非 "rising_action"、"dark" 而非 "dark_night" 等,
+     * 若直接判废会成片误杀大纲(实测第3章 4 个候选全因 "rising" 被拒)。
+     * 这里把常见简写映射到合法枚举,再走白名单校验。
+     */
+    private static final java.util.Map<String, String> BEAT_ALIASES = java.util.Map.ofEntries(
+            java.util.Map.entry("rising", "rising_action"),
+            java.util.Map.entry("rise", "rising_action"),
+            java.util.Map.entry("dark", "dark_night"),
+            java.util.Map.entry("darknight", "dark_night"),
+            java.util.Map.entry("darkmoment", "dark_moment"),
+            java.util.Map.entry("all_is_lost_chapter", "all_is_lost"),
+            java.util.Map.entry("climax", "finale"),
+            java.util.Map.entry("resolution", "final_image"),
+            java.util.Map.entry("opening", "opening_image"),
+            java.util.Map.entry("inciting", "catalyst"),
+            java.util.Map.entry("inciting_incident", "catalyst"),
+            java.util.Map.entry("setup_chapter", "setup"),
+            java.util.Map.entry("normal_chapter", "normal")
+    );
+
+    /**
      * 不带位置的校验(向后兼容):只做字段完整性,不校验 story_beat 位置。
      * 保留给历史调用方与单元测试。
      */
@@ -100,11 +122,14 @@ public class OutlineStructureValidator {
             return;
         }
         String normalized = storyBeat.trim().toLowerCase().replace("-", "_").replace(" ", "_");
-        if (!VALID_STORY_BEATS.contains(normalized)) {
+        // 宽容归一化:LLM 常输出 "rising"/"dark" 等简写,映射到规范枚举避免成片误杀
+        String aliased = BEAT_ALIASES.getOrDefault(normalized, normalized);
+        if (!VALID_STORY_BEATS.contains(aliased)) {
             errors.add("story_beat 非法枚举值: " + storyBeat
                     + "(合法: catalyst/midpoint/all_is_lost/finale/rising_action/transition 等)");
             return;
         }
+        normalized = aliased; // 后续位置匹配用规范值
         // 位置匹配:仅在 chapterNo 与 totalChapters 都有效时启用
         if (chapterNo <= 0 || totalChapters <= 0) {
             return;

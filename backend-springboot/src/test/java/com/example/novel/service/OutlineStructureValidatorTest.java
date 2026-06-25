@@ -196,6 +196,40 @@ class OutlineStructureValidatorTest {
     }
 
     @Test
+    void beatAliasRising_normalizedToRisingAction() {
+        // 回归:LLM 常输出 "rising" 而非 "rising_action",此前会成片误杀大纲
+        // 上升期(第5章/共20章)应通过
+        OutlineParseResult outline = validOutlineWithBeat("rising");
+        OutlineParseResult.ValidationResult result = validator.validate(outline, 5, 20);
+        assertThat(result.isValid()).isTrue();
+    }
+
+    @Test
+    void beatAliasDark_normalizedToDarkNight() {
+        // "dark" → dark_night,低谷期(tot-4=16章/共20)可接受
+        OutlineParseResult outline = validOutlineWithBeat("dark");
+        OutlineParseResult.ValidationResult result = validator.validate(outline, 16, 20);
+        assertThat(result.isValid()).isTrue();
+    }
+
+    @Test
+    void beatAliasClimax_normalizedToFinale() {
+        // "climax" → finale,终章可接受
+        OutlineParseResult outline = validOutlineWithBeat("climax");
+        OutlineParseResult.ValidationResult result = validator.validate(outline, 20, 20);
+        assertThat(result.isValid()).isTrue();
+    }
+
+    @Test
+    void beatGibberish_stillRejectedAfterAliasCheck() {
+        // 别名表里没有的瞎写仍应被拒
+        OutlineParseResult outline = validOutlineWithBeat("totally_invalid_beat");
+        OutlineParseResult.ValidationResult result = validator.validate(outline, 5, 20);
+        assertThat(result.isValid()).isFalse();
+        assertThat(result.getErrors()).anyMatch(e -> e.contains("非法枚举值"));
+    }
+
+    @Test
     void beatNullChapterOrTotal_onlyChecksEnum() {
         // chapterNo 或 totalChapters <=0 时:只校验枚举,不校验位置(降级)
         OutlineParseResult okEnum = validOutlineWithBeat("transition");
