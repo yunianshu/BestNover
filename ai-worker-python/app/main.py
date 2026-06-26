@@ -487,7 +487,7 @@ async def sync_generate_outline(req: SyncOutlineRequest):
     ]
 
     try:
-        raw_text = await llm_client.chat(messages, json_mode=True, temperature=0.5, max_tokens=3000)
+        raw_text = await llm_client.chat(messages, json_mode=True, temperature=0.5, max_tokens=4500)
     except Exception as e:
         logger.warning("Generate outline LLM call failed: %s", e)
         raise RuntimeError(f"大纲生成 LLM 调用失败: {e}")

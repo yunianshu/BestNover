@@ -34,6 +34,6 @@ ai:
 
 novel:
   gate:
-    outline-pass-score: 7.0
-    outline-race-candidates: 2
-    max-outline-rounds: 2
+    outline-pass-score: 8.5
+    outline-race-candidates: 3
+    max-outline-rounds: 3

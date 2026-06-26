@@ -99,19 +99,27 @@ public class OutlineRaceService {
                 bestReview = review;
                 bestCandidate = generated;
             }
+            // best-of-N:不再达标即停,继续跑完所有候选,最终取最高分达标者(充分利用候选预算)。
+            // 仅记录达标,发布逻辑移到循环结束后统一处理。
+        }
 
-            // 达门槛立即发布并停止后续候选(stop_on_first_pass)
-            if (review.isPassed() && review.isValid()) {
-                NovelOutline promoted = bestCandidate.toOutline(projectId, chapterNo);
-                promoted.setOverallScore((float) review.getScore());
-                promoted.setStatus(OutlineStatus.FINAL);
-                outlineRepository.save(promoted);
-                candidateRecord.setIsPromoted(true);
-                candidateRepository.save(candidateRecord);
-                log.info("OutlineRace 候选 {} 达标(score={}),已发布 outline id={}",
-                        candidateNo, review.getScore(), promoted.getId());
-                return RaceResult.passed(promoted, review);
+        // 全部候选跑完:取最高分且达标的发布(best-of-N)
+        if (bestReview != null && bestReview.isPassed() && bestReview.isValid() && bestCandidate != null) {
+            NovelOutline promoted = bestCandidate.toOutline(projectId, chapterNo);
+            promoted.setOverallScore((float) bestReview.getScore());
+            promoted.setStatus(OutlineStatus.FINAL);
+            outlineRepository.save(promoted);
+            // 标记被采纳的候选(按分数匹配最高分候选)
+            for (NovelGenerationCandidate c : savedCandidates) {
+                if (Math.abs(c.getReviewScore() - bestReview.getScore()) < 0.01f) {
+                    c.setIsPromoted(true);
+                    candidateRepository.save(c);
+                    break;
+                }
             }
+            log.info("OutlineRace best-of-N 发布最高分候选(score={}),outline id={}",
+                    bestReview.getScore(), promoted.getId());
+            return RaceResult.passed(promoted, bestReview);
         }
 
         // 全部失败:返回最高分反馈供下一轮

@@ -1,6 +1,6 @@
-"""大纲审查 prompt(Phase 1A)。移植自 Node outline_reviewer.py。"""
+"""大纲审查 prompt(Phase 1A)。移植自 Node outline_reviewer.py,对齐质量契约8维严格审查。"""
 
-OUTLINE_REVIEW_PROMPT = """你是苛刻的长篇小说结构编辑。请审查单章大纲质量,只指出最关键问题,给出可执行修改。
+OUTLINE_REVIEW_PROMPT = """你是苛刻的长篇小说结构编辑。请按质量契约严格审查单章大纲质量,指出关键问题,给出可执行修改。
 
 ## 项目设定
 {context}
@@ -12,24 +12,29 @@ OUTLINE_REVIEW_PROMPT = """你是苛刻的长篇小说结构编辑。请审查�
 {{
   "overall_score": 0.0,
   "verdict": "通过/需修改/需重写",
-  "strengths": ["唯一优点,80字内"],
-  "weaknesses": ["唯一不足,80字内"],
-  "suggestions": ["唯一修改建议,80字内"],
+  "strengths": ["优点1,80字内", "优点2,80字内"],
+  "weaknesses": ["不足1,80字内", "不足2,80字内", "不足3,80字内"],
+  "suggestions": ["修改建议1,80字内", "修改建议2,80字内"],
   "continuity_issues": ["连续性问题;没有则空数组"],
-  "summary": "总体评价,80字内"
+  "summary": "总体评价,100字内"
 }}
 
-评分标准(0-10):
-- 剧情推进:是否有明确推进,无重复(权重高)
-- 前后衔接:是否承接前章,为后章铺垫(权重高)
-- 独立冲突:本章是否有独立冲突,非过渡章
-- 结构功能:story_beat 是否到位
-- 可写性:信息量是否足够 writer 落笔
+评分标准(0-10,按质量契约8维严格判定,权重均衡):
+1. 开篇钩子:summary 开头是否抓人(卷入冲突/撞见反常/危机当头),禁止平淡日常/铺垫设定开头
+2. 章末钩子:chapter_hook 是否为危机升级/信息反转/情感爆点三选一,禁止平静收尾/总结/过渡
+3. 剧情推进:是否有明确新进展(新信息/关系变化/风险升级/目标推进/伏笔回收),无重复前章
+4. 反套路:是否避免"遇敌→分析→升级→打赢""发现问题→查资料→解决"等套路化流程
+5. 张力与情绪:tension_points≥3 且有实质张力(信息/冲突/转折/关系质变);emotional_arc 有起伏非全程同情绪
+6. 章节目标赌注:chapter_goal 是否有可执行目标+触及核心利益的失败赌注,非全书级宏大目标
+7. 阅读回报:payoff_design 是否为完整回报链(期待→阻碍→反转→兑现),禁止靠巧合或天降外挂
+8. 角色一致:characters_involved 是否为已登记角色规范名(禁生造新名/带注释/群体名),动机合理
 
-判定规则:
-- overall_score >= {pass_score} 且 verdict 必须为"通过"
-- 低于 {pass_score} 标记为"需修改"或"需重写"
-- 若 summary 是模板占位词、key_events 少于3条、foreshadowing/power_progression 为空,直接判低分
+判定规则(严格执行):
+- overall_score >= {pass_score} 且 verdict 必须为"通过"。verdict="需修改"或"需重写"时分数必须低于 {pass_score}。
+- 任何一维严重不达标(如开篇平淡/章末平静收尾/套路化/靠巧合硬赢),overall_score 不得超过 8.0。
+- 8维全部达标且≥2维出色,才可给 8.5+。
+- 低于 {pass_score} 标记为"需修改"或"需重写"。
+- 若 summary 是模板占位词、key_events 少于5条、tension_points 少于3个、foreshadowing/power_progression 为空、emotional_arc 全程同情绪,直接判需重写(分数<6.0)。
 
-要求:评分冷酷客观,不给辛苦分。审查意见短而具体。
+要求:评分冷酷客观,不给辛苦分。8.5分代表"专业编辑认为这章读者会忍不住看下去",门槛高。审查意见短而具体,每条指向可执行的修改。
 """

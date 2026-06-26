@@ -38,8 +38,10 @@ public class OutlineReviewParser {
         }
 
         double passScore = gateProperties.getOutlinePassScore();
-        boolean passed = score >= passScore;
         String verdict = str(raw.get("verdict"));
+        // 通过判定:分数达标 AND verdict 不是"需重写/需修改"。
+        // 此前只看分数,reviewer 给"需修改+8.5分"的矛盾组合也会放行,拉低实际质量。
+        boolean passed = score >= passScore && !isModifyVerdict(verdict);
         String summary = str(raw.get("summary"));
         List<String> weaknesses = strList(raw.get("weaknesses"));
         List<String> suggestions = strList(raw.get("suggestions"));
@@ -68,6 +70,18 @@ public class OutlineReviewParser {
                 .feedbackSummary(feedback)
                 .raw(raw)
                 .build();
+    }
+
+    /**
+     * 判定 verdict 是否表示"需要修改/重写"(与分数达标互斥)。
+     * reviewer 偶尔给出"需修改 + 高分"的矛盾组合,此时不应放行。
+     */
+    private static boolean isModifyVerdict(String verdict) {
+        if (verdict == null) return false;
+        String v = verdict.trim();
+        String low = verdict.toLowerCase(java.util.Locale.ROOT);
+        return v.contains("重写") || v.contains("修改") || v.contains("不合格")
+                || low.contains("reject") || low.contains("major revision");
     }
 
     private static Double parseScore(Object value) {
