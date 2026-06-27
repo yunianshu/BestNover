@@ -148,6 +148,7 @@ public class AutomationService {
             log.info("Automation job {}: generating chapter {}", jobId, chapterNo);
 
             try {
+            com.example.novel.domain.NovelOutline outline = null; // 提升到外层 try 作用域,供 outlineOnly 门禁耗尽判定
             // Phase 1A: 写正文前确保本章大纲已过审(多候选赛马)
             try {
                 Long outlineStageRunId = runId != null
@@ -158,7 +159,7 @@ public class AutomationService {
                         .map(p -> p.getStyle() != null ? p.getStyle() : "").orElse("");
                 String context = OutlinerService.buildContext(bibles, characters, premise);
                 String prevSummaries = outlinerService.buildPrevSummaries(request.getProjectId(), chapterNo);
-                com.example.novel.domain.NovelOutline outline = outlinerService.ensureChapterOutlineApproved(
+                outline = outlinerService.ensureChapterOutlineApproved(
                         request.getProjectId(), chapterNo, context, prevSummaries);
                 if (outline != null) {
                     log.info("Automation job {}: chapter {} 大纲已就绪 (score={})",
@@ -188,6 +189,18 @@ public class AutomationService {
 
             // 纯大纲模式:跳过正文/审稿/commit,仅推进大纲(用于大纲质量端到端验证)
             if (outlineOnly) {
+                // 门禁耗尽(赛马轮次跑完仍无大纲过审):判失败而非静默报"完成"(2026-06-26 修复)
+                if (outline == null) {
+                    log.error("Automation job {}: chapter {} 大纲未过门禁(赛马轮次耗尽),任务失败",
+                        jobId, chapterNo);
+                    if (runId != null) {
+                        pipelineRunService.failRun(runId, "第 " + chapterNo + " 章大纲未过门禁(赛马轮次耗尽)");
+                    }
+                    jobService.setJobStatus(jobId, "failed",
+                        "第 " + chapterNo + " 章大纲未过门禁(赛马轮次耗尽)",
+                        chapterNo, chapterCount, chapterNo - startChapterNo, chapterNo);
+                    return;
+                }
                 log.info("Automation job {}: chapter {} outline-only 完成,跳过正文", jobId, chapterNo);
                 jobService.setJobStatus(jobId, "running",
                     String.format("第 %d 章大纲完成（%d/%d）", chapterNo, completedChapters + 1, chapterCount),

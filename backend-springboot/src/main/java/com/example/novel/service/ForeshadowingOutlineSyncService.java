@@ -86,6 +86,22 @@ public class ForeshadowingOutlineSyncService {
             if (f.getCurrentStatus() == ForeshadowingStatus.已回收) {
                 return; // 已回收,幂等
             }
+            // 防过早回收(2026-06-26):长线伏笔(如核心法宝来历)不应在埋设当章或远早于预期章被 [收]。
+            // 实测 project7 模型在 ch1 同时 [埋][收] F001(墨色残印,长线)→ 台账被污染。
+            // 1) 同章/更早埋设+回收一律拒绝。
+            if (chapterNo != null && f.getPlantedChapterNo() != null
+                    && chapterNo <= f.getPlantedChapterNo()) {
+                log.warn("拒绝过早回收: threadId={} 埋设第{}章,本章第{}章(同章/过早,保留状态)",
+                        threadId, f.getPlantedChapterNo(), chapterNo);
+                return;
+            }
+            // 2) 若声明了预期回收章且本章未到,拒绝。
+            if (f.getExpectedPayoffChapterNo() != null && chapterNo != null
+                    && chapterNo < f.getExpectedPayoffChapterNo()) {
+                log.warn("拒绝过早回收: threadId={} 预期第{}章回收,本章仅第{}章(保留状态)",
+                        threadId, f.getExpectedPayoffChapterNo(), chapterNo);
+                return;
+            }
             f.setCurrentStatus(ForeshadowingStatus.已回收);
             f.setActualPayoffChapterNo(chapterNo);
             String existingNotes = f.getNotes() != null ? f.getNotes() + " | " : "";

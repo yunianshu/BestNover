@@ -94,10 +94,14 @@ public class AiWorkerClient {
 
     /** Phase 1A: 同步生成单章大纲。 */
     public Map<String, Object> syncGenerateOutline(String context, Integer chapterNo, String prevSummaries, String feedback) {
-        return syncGenerateOutline(context, chapterNo, prevSummaries, feedback, null);
+        return syncGenerateOutline(context, chapterNo, prevSummaries, feedback, null, null);
     }
 
     public Map<String, Object> syncGenerateOutline(String context, Integer chapterNo, String prevSummaries, String feedback, Integer totalChapters) {
+        return syncGenerateOutline(context, chapterNo, prevSummaries, feedback, totalChapters, null);
+    }
+
+    public Map<String, Object> syncGenerateOutline(String context, Integer chapterNo, String prevSummaries, String feedback, Integer totalChapters, Integer volumeLen) {
         java.util.Map<String, Object> body = new java.util.HashMap<>();
         body.put("context", context != null ? context : "");
         body.put("chapterNo", chapterNo != null ? chapterNo : 1);
@@ -105,6 +109,9 @@ public class AiWorkerClient {
         body.put("feedback", feedback != null ? feedback : "");
         if (totalChapters != null && totalChapters > 0) {
             body.put("totalChapters", totalChapters);
+        }
+        if (volumeLen != null && volumeLen > 0) {
+            body.put("volumeLen", volumeLen);
         }
         return post("/sync/generate-outline", body);
     }

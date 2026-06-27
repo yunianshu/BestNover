@@ -37,6 +37,7 @@ public class OutlinerService {
     private final OutlineRepository outlineRepository;
     private final OutlineRaceService outlineRaceService;
     private final OutlineStructureValidator structureValidator;
+    private final CultivationValidator cultivationValidator;
     private final OutlineReviewParser reviewParser;
     private final NovelGateProperties gateProperties;
     private final AiWorkerClient aiWorkerClient;
@@ -48,6 +49,11 @@ public class OutlinerService {
      * 确保某章大纲已过审(FINAL 状态),否则生成。多轮赛马直到通过或耗尽轮次。
      * @return 通过的 outline,或 null(耗尽轮次仍未通过)
      */
+    /** 列出项目的 FINAL 大纲(按章号升序),供前端展示与进度统计。 */
+    public List<NovelOutline> listFinalOutlines(Long projectId) {
+        return outlineRepository.findByProjectIdAndStatusOrderByIdAsc(projectId, OutlineStatus.FINAL);
+    }
+
     @Transactional
     public NovelOutline ensureChapterOutlineApproved(Long projectId, Integer chapterNo,
                                                      String context, String prevSummaries) {
@@ -109,8 +115,9 @@ public class OutlinerService {
             String context, Integer chapterNo, String prevSummaries, String feedback) {
         try {
             Integer totalChapters = parseTotalChaptersFromContext(context);
+            Integer volumeLen = parseVolumeLenFromContext(context);
             Map<String, Object> resp = aiWorkerClient.syncGenerateOutline(
-                    context, chapterNo, prevSummaries, feedback, totalChapters);
+                    context, chapterNo, prevSummaries, feedback, totalChapters, volumeLen);
             String outlineText = (String) resp.getOrDefault("outline_text", "");
             Object parsed = resp.get("parsed");
             java.util.Map<String, Object> parsedMap = null;
@@ -127,10 +134,18 @@ public class OutlinerService {
             OutlineParseResult outline = mapToParseResult(parsedMap);
             // 阶段4:把 chapterNo/totalChapters 传给校验器,启用 story_beat 位置硬校验
             OutlineParseResult.ValidationResult validation = structureValidator.validate(
-                    outline, chapterNo != null ? chapterNo : 0, totalChapters != null ? totalChapters : 0);
+                    outline, chapterNo != null ? chapterNo : 0, totalChapters != null ? totalChapters : 0,
+                    volumeLen != null ? volumeLen : 0);
             if (!validation.isValid()) {
                 log.warn("候选生成: 本地结构校验失败: {}", validation.getErrors());
                 return null;
+            }
+            // 境界软校验(2026-06-26):仅提示,不丢弃候选。凡人阶段 power_progression 常含"修为/突破"
+            // 但无境界名(主角尚无境界),硬丢弃会误杀+可能整章全候选被拒→死循环。
+            // 真正的境界单调硬校验在 ChapterCommitService.applyCommit(可查前值)。
+            OutlineParseResult.ValidationResult cult = cultivationValidator.validate(outline);
+            if (!cult.isValid()) {
+                log.warn("候选生成: 境界校验提示(不丢弃,留待 commit 期硬校验): {}", cult.getErrors());
             }
             return new OutlineRaceService.SimpleGeneratedCandidate(outlineText, outline);
         } catch (Exception e) {
@@ -230,10 +245,26 @@ public class OutlinerService {
     private Integer parseTotalChaptersFromContext(String context) {
         if (context == null || context.isBlank()) return null;
         java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("全书\\s*(\\d{1,3})\\s*章|(\\d{1,3})\\s*章总纲|共\\s*(\\d{1,3})\\s*章")
+                .compile("全书\\s*(\\d{1,5})\\s*章|(\\d{1,5})\\s*章总纲|共\\s*(\\d{1,5})\\s*章")
                 .matcher(context);
         if (m.find()) {
             for (int i = 1; i <= 3; i++) {
+                if (m.group(i) != null) {
+                    try { return Integer.parseInt(m.group(i)); } catch (NumberFormatException ignore) {}
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 从上下文解析"每卷N章"(卷长),用于节拍按卷循环。匹配"每卷200章 / 卷长200"。 */
+    private Integer parseVolumeLenFromContext(String context) {
+        if (context == null || context.isBlank()) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("每卷\\s*(\\d{1,5})\\s*章|卷长\\s*(\\d{1,5})")
+                .matcher(context);
+        if (m.find()) {
+            for (int i = 1; i <= 2; i++) {
                 if (m.group(i) != null) {
                     try { return Integer.parseInt(m.group(i)); } catch (NumberFormatException ignore) {}
                 }

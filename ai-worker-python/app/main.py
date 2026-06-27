@@ -112,6 +112,7 @@ class SyncOutlineRequest(BaseModel):
     prevSummaries: str = ""  # 前序大纲摘要
     feedback: str = ""  # 上一轮赛马反馈
     totalChapters: int | None = None  # 全书总章数(用于节奏分布),缺省按20算
+    volumeLen: int | None = None  # 每卷章数(>0 且 <全书时节拍按卷循环),2026-06-26
 
 
 class SyncOutlineReviewRequest(BaseModel):
@@ -120,7 +121,7 @@ class SyncOutlineReviewRequest(BaseModel):
     passScore: float = 8.0
 
 
-def _compute_beat_instruction(chapter_no: int, total: int | None) -> str:
+def _compute_beat_instruction(chapter_no: int, total: int | None, volume_len: int | None = None) -> str:
     """按本章在全卷中的位置,强制对应叙事节拍。避免全书被填成 midpoint 或单调 rising。
     分布:前1-2章catalyst → 上升期(rising/fun_and_games/bad_guys_close_in 周期性起伏)
     → 中点1-2章midpoint → 中后段all_is_lost/dark_night → 终章finale。
@@ -132,8 +133,16 @@ def _compute_beat_instruction(chapter_no: int, total: int | None) -> str:
       pos P-3~P-2 → fun_and_games(换节奏:能力展示/支线/趣味,~20-30%)
       pos P-1    → bad_guys_close_in(周期内小高潮:对手反击,~10%)
     """
-    n = chapter_no
+    global_n = chapter_no
     tot = total or 20
+    # 卷级节拍(2026-06-26):若声明卷长且小于全书,按"卷内位置"算节拍,每卷自成完整
+    # Save-the-Cat 周期,避免 2000 章全书单周期→近千章单调 rising。
+    vlen = volume_len or 0
+    if 0 < vlen < tot:
+        n = ((chapter_no - 1) % vlen) + 1
+        tot = vlen
+    else:
+        n = chapter_no
     if n == 1:
         beat, desc = "catalyst", "全书开端:主角日常被打破,核心悬念/事件引爆,引入主线"
     elif n == 2:
@@ -164,7 +173,7 @@ def _compute_beat_instruction(chapter_no: int, total: int | None) -> str:
             beat, desc = "rising_action", (
                 "上升期主线推进:主角主动追查,障碍递进,线索与冲突层层加码,"
                 "稳步积累势能,为周期末的对手反击蓄势")
-    return (f"- 本章({n}/{tot})的 story_beat 必须填:「{beat}」\n"
+    return (f"- 本章({global_n}, 卷内{n}/{tot})的 story_beat 必须填:「{beat}」\n"
             f"- 该节拍含义:{desc}\n"
             f"- 剧情必须体现该节拍的功能,不得写成平淡过渡。")
 
@@ -221,6 +230,11 @@ def _enforce_setting_consistency(content: str, context: str) -> str:
     当前针对项目已知的 SC-07 漂移做强力归一化;其余设定靠前置约束。
     SC-07 必须保持为「母亲苏黎的实验体编号」,不得写成倒计时/编号序列/组织代号/植入物等。"""
     if not content:
+        return content
+    # P0 题材隔离(2026-06-26):以下确定性修正仅对"七秒记忆"项目(SC-07)生效,
+    # 其他题材(如仙侠)直接放行,避免把同名同年巧合文本改坏。
+    # 通用设定锁定已由 _extract_setting_lock(前置注入,题材无关)负责。
+    if "SC-07" not in (context or ""):
         return content
     fixed = content
     # 1) SC-07 相关:消除"SC-0701/SC-0702..."这种把 SC-07 当编号前缀的展开
@@ -472,7 +486,7 @@ async def sync_generate_outline(req: SyncOutlineRequest):
     if req.feedback.strip():
         feedback_section = "\n## 上一轮审查反馈(本轮必须改进)\n" + req.feedback
 
-    beat_instruction = _compute_beat_instruction(req.chapterNo, req.totalChapters)
+    beat_instruction = _compute_beat_instruction(req.chapterNo, req.totalChapters, req.volumeLen)
 
     prompt = OUTLINE_GENERATION_PROMPT.format(
         context=req.context or "（上下文为空）",
@@ -486,17 +500,37 @@ async def sync_generate_outline(req: SyncOutlineRequest):
         {"role": "user", "content": prompt},
     ]
 
-    try:
-        raw_text = await llm_client.chat(messages, json_mode=True, temperature=0.5, max_tokens=4500)
-    except Exception as e:
-        logger.warning("Generate outline LLM call failed: %s", e)
-        raise RuntimeError(f"大纲生成 LLM 调用失败: {e}")
-
+    # 解析失败重试一次(2026-06-26):实测约 2/9 候选因输出残缺/非法 JSON → 解析失败 → 0 分,
+    # 浪费候选预算。这里在 JSON 解析失败时补一条纠正指令重试一次(与 write-chapter 短文重试同构)。
+    max_attempts = 2
+    raw_text = ""
     parsed = None
-    try:
-        parsed = parse_json(raw_text)
-    except Exception as e:
-        logger.warning("Outline JSON parse failed (will return raw): %s", e)
+    for attempt in range(max_attempts):
+        try:
+            raw_text = await llm_client.chat(messages, json_mode=True, temperature=0.5, max_tokens=6500)
+        except Exception as e:
+            logger.warning("Generate outline LLM call failed (attempt %d): %s", attempt + 1, e)
+            if attempt == max_attempts - 1:
+                raise RuntimeError(f"大纲生成 LLM 调用失败: {e}")
+            continue
+        try:
+            parsed = parse_json(raw_text)
+        except Exception as e:
+            logger.warning("Outline JSON parse failed (attempt %d): %s", attempt + 1, e)
+            parsed = None
+        if parsed is not None:
+            break
+        if attempt < max_attempts - 1:
+            logger.info("Outline JSON invalid/truncated, retrying once with corrective instruction")
+            messages = messages + [
+                {"role": "assistant", "content": raw_text},
+                {"role": "user", "content": (
+                    "上一次输出不是完整、合法、可解析的 JSON(花括号未闭合 / 字段缺失 / 被截断)。"
+                    "请只输出一个完整的 JSON 对象,确保 title、summary、key_events(至少5条)、"
+                    "chapter_hook、foreshadowing_field、power_progression、story_beat 等字段齐全,"
+                    "花括号与引号成对闭合,不要任何解释文字或 markdown 代码块。"
+                )},
+            ]
 
     return {"outline_text": raw_text, "parsed": parsed}
 
@@ -517,17 +551,42 @@ async def sync_review_outline(req: SyncOutlineReviewRequest):
         {"role": "user", "content": prompt},
     ]
 
-    try:
-        raw_text = await llm_client.chat(messages, json_mode=True, temperature=0.3, max_tokens=1500)
-    except Exception as e:
-        logger.warning("Review outline LLM call failed: %s", e)
-        raise RuntimeError(f"大纲审查 LLM 调用失败: {e}")
-
+    # 2026-06-26 重大修复:审查 JSON 经常被截断(原 max_tokens=1500 对详细中文审查太小),
+    # 解析失败 → overall_score=None → 后端记 0 分 → 大纲被错误拒收、过门率被严重压低。
+    # 实测同份大纲被截断时记 0/无效,不截断时真实得分 8.0~8.6。现提到 4000 tokens +
+    # 解析失败重试(要求精简),从根上消除"截断→0"的假性低分。
+    # 复盘(同日):即便 4000 tokens,MiniMax anthropic-compat 端点仍会偶发返回 ~200 字的
+    # 残缺响应(服务端截断,非 token 限制),单次失败率约 30% → 0 分抖动。故重试次数提到 4,
+    # 残留失败率从 0.3^2≈9% 降到 0.3^4≈0.8%。
+    max_attempts = 4
+    raw_text = ""
     parsed = None
-    try:
-        parsed = parse_json(raw_text)
-    except Exception as e:
-        logger.warning("Outline review JSON parse failed: %s", e)
+    for attempt in range(max_attempts):
+        try:
+            raw_text = await llm_client.chat(messages, json_mode=True, temperature=0.3, max_tokens=4000)
+        except Exception as e:
+            logger.warning("Review outline LLM call failed (attempt %d): %s", attempt + 1, e)
+            if attempt == max_attempts - 1:
+                raise RuntimeError(f"大纲审查 LLM 调用失败: {e}")
+            continue
+        try:
+            parsed = parse_json(raw_text)
+        except Exception as e:
+            logger.warning("Outline review JSON parse failed (attempt %d, raw len=%d): %s",
+                           attempt + 1, len(raw_text), e)
+            parsed = None
+        if isinstance(parsed, dict):
+            break
+        if attempt < max_attempts - 1:
+            logger.info("Review JSON truncated/invalid, retrying once with conciseness instruction")
+            messages = messages + [
+                {"role": "assistant", "content": raw_text},
+                {"role": "user", "content": (
+                    "上一次输出被截断或不是合法 JSON。请重新输出完整的评分 JSON,务必精简:"
+                    "overall_score(数字)、verdict,以及 strengths/weaknesses/suggestions 各不超过 3 条、"
+                    "每条不超过 40 字;花括号与引号成对闭合,不要任何解释文字。"
+                )},
+            ]
 
     if not isinstance(parsed, dict):
         # 解析失败兜底:返回低分标记,由后端判 invalid

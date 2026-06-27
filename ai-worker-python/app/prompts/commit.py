@@ -21,7 +21,8 @@ CHAPTER_COMMIT_SCHEMA = """{
       "knownInformation": "",
       "unknownInformation": "",
       "relationshipChanges": "",
-      "currentGoal": ""
+      "currentGoal": "",
+      "currentRealm": ""
     }
   ],
   "foreshadowingUpdates": [
@@ -66,6 +67,7 @@ COMMIT_EXTRACTION_PROMPT = """你是小说状态抽取器。
 - 不要猜测。
 - 不要新增设定。
 - 不要把暗示当成已经确认的事实。
+- characterStateUpdates 的 currentRealm(修真境界):仅在正文明确写出境界名或突破/进阶时填,取值限 凝气/筑基/结丹/元婴/化神/婴变/问鼎/窥涅/净涅/碎涅/天尊/踏天 之一;未提及则留空。
 - 输出 JSON。
 
 章节正文：

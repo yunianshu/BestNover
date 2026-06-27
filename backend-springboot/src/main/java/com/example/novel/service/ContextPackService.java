@@ -263,18 +263,43 @@ public class ContextPackService {
         if (powerRule != null && !powerRule.isBlank()) {
             content.append("## 四补二、能力系统规则(数值锁定,正文必须严格遵守,禁止漂移)\n");
             content.append(powerRule).append("\n");
-            // 追踪前章能力使用次数(粗略:统计前3章正文含"触发七秒/读取/第三次使用"等关键词)
-            int recentUses = 0;
-            String useKeywords = "触发七秒|读取了|第三次使用|第二次使用|七秒能力";
-            for (Chapter rc : recentChapters) {
-                String rcText = rc.getContent() != null ? rc.getContent() : "";
-                java.util.regex.Matcher um = java.util.regex.Pattern
-                    .compile(useKeywords).matcher(rcText);
-                while (um.find()) recentUses++;
+            // P0 题材隔离(2026-06-26):下方"使用次数追踪 + 每日3次上限/头痛鼻血失明"
+            // 是"七秒记忆"主角能力专属约束。仅当能力规则确属该项目时追加;
+            // 其他题材(如仙侠)只沿用上方通用 powerRule,不注入伪造的次数/代价约束。
+            // 注:该项目能力规则正文用"7秒"(阿拉伯数字)描述,故两种写法都判。
+            if (powerRule.contains("7秒") || powerRule.contains("七秒")) {
+                // 追踪前章能力使用次数(粗略:统计前3章正文含"触发七秒/读取/第三次使用"等关键词)
+                int recentUses = 0;
+                String useKeywords = "触发七秒|读取了|第三次使用|第二次使用|七秒能力";
+                for (Chapter rc : recentChapters) {
+                    String rcText = rc.getContent() != null ? rc.getContent() : "";
+                    java.util.regex.Matcher um = java.util.regex.Pattern
+                        .compile(useKeywords).matcher(rcText);
+                    while (um.find()) recentUses++;
+                }
+                content.append("【本章能力使用约束】前几章已累计触发约 ").append(recentUses)
+                    .append(" 次。能力每日上限3次,过量则头痛/鼻血/短暂失明。本章若使用能力,"
+                        + "必须明确次数与代价,不得与「每日3次上限」矛盾,不得凭空突破。\n\n");
+            } else {
+                content.append("\n");
             }
-            content.append("【本章能力使用约束】前几章已累计触发约 ").append(recentUses)
-                .append(" 次。能力每日上限3次,过量则头痛/鼻血/短暂失明。本章若使用能力,"
-                    + "必须明确次数与代价,不得与「每日3次上限」矛盾,不得凭空突破。\n\n");
+        }
+
+        // 当前境界(2026-06-26):列出主要角色最新境界,让正文可见,防境界漂移
+        List<Character> realmChars = characterRepository.findByProjectId(projectId);
+        java.util.List<String> realmLines = new java.util.ArrayList<>();
+        for (Character pc : realmChars) {
+            String realm = characterStateRepository
+                .findFirstByProjectIdAndCharacterIdOrderByCreatedAtDesc(projectId, pc.getId())
+                .map(CharacterState::getCurrentRealm).orElse(null);
+            if (realm != null && !realm.isBlank()) {
+                realmLines.add("- " + pc.getName() + ": " + realm);
+            }
+        }
+        if (!realmLines.isEmpty()) {
+            content.append("## 四补三、当前境界(正文必须与之一致,进阶需有代价,不得倒退)\n");
+            for (String rl : realmLines) content.append(rl).append("\n");
+            content.append("\n");
         }
 
         // 未回收伏笔(当前真实状态)

@@ -47,6 +47,9 @@ public class CharacterState {
     @Column(name = "status_note", columnDefinition = "TEXT")
     private String statusNote;
 
+    @Column(name = "current_realm", length = 50)
+    private String currentRealm;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

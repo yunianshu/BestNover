@@ -5,14 +5,9 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   BookOpen,
-  FileText,
-  Users,
-  Eye,
-  ListTodo,
-  Pencil,
-  Search,
   Settings,
   Bot,
+  Pencil,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -21,12 +16,6 @@ const navItems = [
   { href: '/writing-studio', label: 'AI 写作室', icon: Pencil },
   { href: '/automation', label: '自动创作', icon: Bot },
   { href: '/projects', label: '项目', icon: BookOpen },
-  { href: '/chapters', label: '章节', icon: FileText },
-  { href: '/characters', label: '角色', icon: Users },
-  { href: '/foreshadowings', label: '伏笔', icon: Eye },
-  { href: '/tasks', label: '任务', icon: ListTodo },
-  { href: '/quality-review', label: '质量审稿', icon: FileText },
-  { href: '/deai-review', label: '去 AI 化', icon: Pencil },
   { href: '/settings', label: '设置', icon: Settings },
 ];
 

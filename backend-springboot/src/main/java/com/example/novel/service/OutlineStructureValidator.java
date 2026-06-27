@@ -64,12 +64,19 @@ public class OutlineStructureValidator {
     }
 
     /**
-     * 带章节位置的完整校验。
-     * @param chapterNo 当前章号(>0 时启用 story_beat 位置校验)
-     * @param totalChapters 全书总章数(>0 时启用位置校验;<=0 时只校验 story_beat 枚举合法性)
+     * 带章节位置的完整校验(卷长缺省,向后兼容)。
      */
     public OutlineParseResult.ValidationResult validate(OutlineParseResult outline,
                                                         int chapterNo, int totalChapters) {
+        return validate(outline, chapterNo, totalChapters, 0);
+    }
+
+    /**
+     * 带章节位置 + 卷长的完整校验。
+     * @param volumeLen 每卷章数(>0 且 <全书时节拍按卷循环;<=0 按全书单周期)
+     */
+    public OutlineParseResult.ValidationResult validate(OutlineParseResult outline,
+                                                        int chapterNo, int totalChapters, int volumeLen) {
         List<String> errors = new ArrayList<>();
 
         if (outline == null) {
@@ -105,7 +112,7 @@ public class OutlineStructureValidator {
             errors.add("power_progression 缺失");
         }
 
-        validateStoryBeat(outline.getStoryBeat(), chapterNo, totalChapters, errors);
+        validateStoryBeat(outline.getStoryBeat(), chapterNo, totalChapters, volumeLen, errors);
 
         return OutlineParseResult.ValidationResult.builder()
                 .valid(errors.isEmpty()).errors(errors).build();
@@ -116,7 +123,7 @@ public class OutlineStructureValidator {
      * 与 ai-worker 的 _compute_beat_instruction(main.py)位置→beat 映射对齐,
      * 在 LLM 不遵守 prompt 软约束时形成确定性二次校验。
      */
-    private void validateStoryBeat(String storyBeat, int chapterNo, int totalChapters, List<String> errors) {
+    private void validateStoryBeat(String storyBeat, int chapterNo, int totalChapters, int volumeLen, List<String> errors) {
         if (isBlank(storyBeat)) {
             // story_beat 非必填(历史大纲可能缺),不强求;留待 LLM 审查把关
             return;
@@ -134,7 +141,7 @@ public class OutlineStructureValidator {
         if (chapterNo <= 0 || totalChapters <= 0) {
             return;
         }
-        String expected = expectedBeatForPosition(chapterNo, totalChapters);
+        String expected = expectedBeatForPosition(chapterNo, totalChapters, volumeLen);
         if (expected == null) {
             return;
         }
@@ -154,8 +161,20 @@ public class OutlineStructureValidator {
      * pos P-3~P-2→fun_and_games,pos P-1→bad_guys_close_in。
      */
     static String expectedBeatForPosition(int chapterNo, int total) {
-        int n = chapterNo;
-        int tot = total > 0 ? total : 20;
+        return expectedBeatForPosition(chapterNo, total, 0);
+    }
+
+    static String expectedBeatForPosition(int chapterNo, int total, int volumeLen) {
+        int tot0 = total > 0 ? total : 20;
+        // 卷级节拍:每卷自成完整 Save-the-Cat 周期(镜像 ai-worker _compute_beat_instruction)
+        int n, tot;
+        if (volumeLen > 0 && volumeLen < tot0) {
+            n = ((chapterNo - 1) % volumeLen) + 1;
+            tot = volumeLen;
+        } else {
+            n = chapterNo;
+            tot = tot0;
+        }
         if (n == 1 || n == 2) {
             return "catalyst";           // 开端
         }

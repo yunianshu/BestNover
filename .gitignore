@@ -10,3 +10,7 @@ nul
 
 .env
 .env.local
+/projects
+
+# 参考样本书(不入库)
+/exp/

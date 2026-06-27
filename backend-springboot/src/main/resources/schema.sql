@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS novel_character_state (
     relationship_state TEXT,
     current_goal TEXT,
     status_note TEXT,
+    current_realm VARCHAR(50),
     created_at TIMESTAMP DEFAULT NOW()
 );
 

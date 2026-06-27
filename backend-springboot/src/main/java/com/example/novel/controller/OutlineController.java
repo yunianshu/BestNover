@@ -58,7 +58,30 @@ public class OutlineController {
 
     @GetMapping("/api/projects/{projectId}/outlines")
     public ResponseEntity<List<Map<String, Object>>> list(@PathVariable Long projectId) {
-        // 简化:通过 OutlinerService 暴露的查询。这里返回 FINAL 大纲列表。
-        return ResponseEntity.ok(List.of());
+        // 返回项目的 FINAL 大纲(按章号升序),供前端 /outlines 页面展示与进度统计。
+        List<Map<String, Object>> result = outlinerService.listFinalOutlines(projectId).stream()
+            .map(o -> {
+                Map<String, Object> m = new java.util.LinkedHashMap<>();
+                m.put("id", o.getId());
+                m.put("chapterNo", o.getChapterNo());
+                m.put("title", o.getTitle());
+                m.put("summary", o.getSummary());
+                m.put("storyBeat", o.getStoryBeat());
+                m.put("overallScore", o.getOverallScore());
+                m.put("status", o.getStatus() != null ? o.getStatus().name() : null);
+                m.put("location", o.getLocation());
+                m.put("mood", o.getMood());
+                m.put("powerProgression", o.getPowerProgression());
+                m.put("foreshadowingField", o.getForeshadowingField());
+                m.put("chapterHook", o.getChapterHook());
+                m.put("emotionalArc", o.getEmotionalArc());
+                m.put("chapterGoal", o.getChapterGoal());
+                m.put("keyEvents", o.getKeyEvents());
+                m.put("charactersInvolved", o.getCharactersInvolved());
+                m.put("tensionPoints", o.getTensionPoints());
+                return m;
+            })
+            .collect(java.util.stream.Collectors.toList());
+        return ResponseEntity.ok(result);
     }
 }

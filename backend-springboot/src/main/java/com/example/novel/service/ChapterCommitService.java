@@ -122,6 +122,24 @@ public class ChapterCommitService {
                             state.setUnknownInformation(node.path("unknownInformation").asText(null));
                             state.setRelationshipState(node.path("relationshipChanges").asText(null));
                             state.setCurrentGoal(node.path("currentGoal").asText(null));
+                            // 境界跟踪+校验(2026-06-26):查前值,仅记录合法变迁(同级/单阶前进);
+                            // 倒退/跳级默认拒绝(记 warn,沿用前值),保 2000 章境界单调不漂移。
+                            String newRealmRaw = node.path("currentRealm").asText(null);
+                            String priorRealm = characterStateRepository
+                                .findFirstByProjectIdAndCharacterIdOrderByCreatedAtDesc(projectId, character.getId())
+                                .map(CharacterState::getCurrentRealm).orElse(null);
+                            com.example.novel.enums.CultivationRealm.Change realmChange =
+                                com.example.novel.enums.CultivationRealm.classify(priorRealm, newRealmRaw);
+                            if (realmChange == com.example.novel.enums.CultivationRealm.Change.LEGAL) {
+                                state.setCurrentRealm(newRealmRaw);
+                            } else {
+                                if (realmChange == com.example.novel.enums.CultivationRealm.Change.REGRESSION
+                                        || realmChange == com.example.novel.enums.CultivationRealm.Change.JUMP) {
+                                    log.warn("境界非法变迁,忽略并沿用前值: 角色={} {} -> {} ({})",
+                                        name, priorRealm, newRealmRaw, realmChange);
+                                }
+                                state.setCurrentRealm(priorRealm); // 非法或未提及:沿用前值,保持连续
+                            }
                             characterStateRepository.save(state);
                             stats.setCharacterStates(stats.getCharacterStates() + 1);
                         });

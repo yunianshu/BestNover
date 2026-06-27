@@ -37,8 +37,19 @@ public class AiWritingService {
 
     @Transactional
     public AiWriteChapterResponse writeChapter(Long projectId, AiWriteChapterRequest request) {
-        ContextPack pack = contextPackRepository.findById(request.getContextPackId())
-            .orElseThrow(() -> new NotFoundException("ContextPack not found: " + request.getContextPackId()));
+        ContextPack pack;
+        if (request.getContextPackId() != null) {
+            pack = contextPackRepository.findById(request.getContextPackId())
+                .orElseThrow(() -> new NotFoundException("ContextPack not found: " + request.getContextPackId()));
+        } else {
+            // 自动化逐章生成未预置 contextPack(发现#14, 2026-06-26):创建并持久化一个,
+            // 供异步路径 pack.id 使用;内容随后由 buildFreshContent 实时重建。
+            pack = new ContextPack();
+            pack.setProjectId(projectId);
+            pack.setChapterNo(request.getChapterNo());
+            pack.setContent("");
+            pack = contextPackRepository.save(pack);
+        }
 
         Integer chapterNo = request.getChapterNo() != null ? request.getChapterNo() : pack.getChapterNo();
 

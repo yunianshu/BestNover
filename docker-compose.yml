@@ -58,6 +58,11 @@ services:
       timeout: 5s
       retries: 15
       start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "5"
     restart: unless-stopped
 
   ai-worker:
@@ -90,6 +95,11 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "5"
     restart: unless-stopped
 
   frontend-next:

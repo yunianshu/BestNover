@@ -30,6 +30,7 @@ public class ProjectService {
     private final EmbeddingRepository embeddingRepository;
     private final AuthorStyleProfileRepository authorStyleProfileRepository;
     private final ForbiddenPhraseRepository forbiddenPhraseRepository;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Transactional
     public ProjectDto.Response create(ProjectDto.CreateRequest request) {
@@ -69,35 +70,34 @@ public class ProjectService {
     public void delete(Long id) {
         Project project = findById(id);
         Long projectId = project.getId();
-
-        List<Long> chapterIds = chapterRepository.findByProjectIdOrderByChapterNoAsc(projectId).stream()
-                .map(com.example.novel.domain.Chapter::getId)
-                .collect(Collectors.toList());
-        if (!chapterIds.isEmpty()) {
-            chapterVersionRepository.deleteByChapterIdIn(chapterIds);
-            chapterRepository.deleteByProjectId(projectId);
-        }
-
-        characterStateRepository.deleteByProjectId(projectId);
-        characterRepository.deleteByProjectId(projectId);
-
-        taskRepository.deleteByProjectId(projectId);
-        foreshadowingRepository.deleteByProjectId(projectId);
-        plotThreadRepository.deleteByProjectId(projectId);
-        bibleRepository.deleteByProjectId(projectId);
-
-        List<Long> contextPackIds = contextPackRepository.findByProjectIdOrderByCreatedAtDesc(projectId).stream()
-                .map(com.example.novel.domain.ContextPack::getId)
-                .collect(Collectors.toList());
-        if (!contextPackIds.isEmpty()) {
-            contextPackItemRepository.deleteByContextPackIdIn(contextPackIds);
-            contextPackRepository.deleteByProjectId(projectId);
-        }
-
-        embeddingRepository.deleteByProjectId(projectId);
-        authorStyleProfileRepository.deleteByProjectId(projectId);
-        forbiddenPhraseRepository.deleteByProjectId(projectId);
-
+        // 原生 SQL 按外键依赖顺序清理全部子表(2026-06-26 修复"无法删除项目":
+        // 旧实现漏清 outline/outline_review/candidate/commit/review/pipeline_run/issue 等,
+        // 对有生成数据的项目会触发 FK 约束失败)。子查询保证顺序正确,无需逐表加 repo 方法。
+        jdbcTemplate.update("DELETE FROM novel_quality_issue WHERE review_id IN (SELECT id FROM novel_quality_review WHERE project_id = ?)", projectId);
+        jdbcTemplate.update("DELETE FROM novel_ai_flavor_issue WHERE review_id IN (SELECT id FROM novel_ai_flavor_review WHERE project_id = ?)", projectId);
+        jdbcTemplate.update("DELETE FROM novel_chapter_commit WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_quality_review WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_ai_flavor_review WHERE project_id = ?", projectId);
+        // chapter_version 必须在 quality_review/ai_flavor_review 之后删(它们有 version_id 外键指向它)
+        jdbcTemplate.update("DELETE FROM novel_chapter_version WHERE chapter_id IN (SELECT id FROM novel_chapter WHERE project_id = ?)", projectId);
+        jdbcTemplate.update("DELETE FROM novel_chapter WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_outline_review WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_outline WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_generation_candidate WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_ai_job WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_pipeline_stage_run WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_pipeline_run WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_context_pack_item WHERE context_pack_id IN (SELECT id FROM novel_context_pack WHERE project_id = ?)", projectId);
+        jdbcTemplate.update("DELETE FROM novel_context_pack WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_character_state WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_character WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_task WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_foreshadowing WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_plot_thread WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_bible WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_embedding WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_author_style_profile WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM novel_forbidden_phrase WHERE project_id = ?", projectId);
         projectRepository.delete(project);
     }
 

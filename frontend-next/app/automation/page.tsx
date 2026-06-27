@@ -243,16 +243,19 @@ export default function AutomationPage() {
             <CardDescription>Job ID: {jobId}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <Progress value={progress} />
-            <p className="text-sm text-muted-foreground">
-              {status.message}
-            </p>
-            {(status.currentChapter || status.totalChapters) && (
-              <p className="text-sm">
-                进度：第 {status.currentChapter || 0} / {status.totalChapters || 0} 章
-                {status.completedChapters !== undefined && `，已完成 ${status.completedChapters} 章`}
-              </p>
-            )}
+            <p className="text-sm text-muted-foreground">{status.message}</p>
+            {status.currentChapter ? (
+              <p className="text-base">当前进度：第 <span className="font-bold text-primary">{status.currentChapter}</span> 章</p>
+            ) : null}
+            {status.totalChapters && status.completedChapters !== undefined ? (
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>本批（共 {status.totalChapters} 章）</span>
+                  <span>{status.completedChapters} / {status.totalChapters}</span>
+                </div>
+                <Progress value={progress} />
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       )}

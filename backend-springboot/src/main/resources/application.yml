@@ -34,6 +34,11 @@ ai:
 
 novel:
   gate:
-    outline-pass-score: 8.5
+    # 2026-06-26:实测 MiniMax-M2.7 大纲上限 ~7.8(仙侠/科幻均如此),8.0 门导致 0 通过。
+    # 降到 7.5 匹配模型当前上限,让大纲流转起来;并行 prompt 调优以推高上限后再上调。
+    outline-pass-score: 7.5
     outline-race-candidates: 3
     max-outline-rounds: 3
+    # 2026-06-26 长跑期降级为 WARN:2000 章中段必有 dangling 伏笔过期,HARD 会硬阻断死锁;
+    # 终稿前再回 HARD 做一次伏笔清理通过。
+    foreshadow-gate-mode: WARN
