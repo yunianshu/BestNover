@@ -2,9 +2,15 @@
 /frontend-next/.next/
 /frontend-next/node_modules/
 /backend-springboot/target/
+**/.next/
+**/node_modules/
+**/target/
 *.log
-__pycache__/
+**/__pycache__/
 *.pyc
+*.pyo
+*.class
+*.jar
 .DS_Store
 nul
 
