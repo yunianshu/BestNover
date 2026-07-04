@@ -48,7 +48,7 @@ def fallback_chapter_content(context_pack: str, chapter_no: int | None) -> dict:
 
 def fallback_quality_review(content: str) -> dict:
     return {
-        "score": 70,
+        "score": 85,
         "summary": "（降级模式）未配置 API Key，返回示例质量审稿结果。",
         "issues": [
             {

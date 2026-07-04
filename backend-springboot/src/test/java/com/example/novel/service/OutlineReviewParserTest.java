@@ -73,6 +73,16 @@ class OutlineReviewParserTest {
     }
 
     @Test
+    void nanScore_markedInvalid() {
+        Map<String, Object> review = Map.of("overall_score", "NaN");
+
+        ParsedOutlineReview result = parser.parse(review);
+
+        assertThat(result.isPassed()).isFalse();
+        assertThat(result.isValid()).isFalse();
+    }
+
+    @Test
     void scoreStringWithSlash_isParsed() {
         // Node 偶尔输出 "8.5/10" 格式
         Map<String, Object> review = Map.of("overall_score", "8.5/10");
@@ -82,6 +92,27 @@ class OutlineReviewParserTest {
         assertThat(result.isValid()).isTrue();
         assertThat(result.getScore()).isEqualTo(8.5);
         assertThat(result.isPassed()).isTrue();
+    }
+
+    @Test
+    void scoreStringWithHundredDenominator_isNormalized() {
+        Map<String, Object> review = Map.of("overall_score", "85/100");
+
+        ParsedOutlineReview result = parser.parse(review);
+
+        assertThat(result.isValid()).isTrue();
+        assertThat(result.getScore()).isEqualTo(8.5);
+    }
+
+    @Test
+    void outOfRangeScore_isClamped() {
+        ParsedOutlineReview high = parser.parse(Map.of("overall_score", 12));
+        ParsedOutlineReview low = parser.parse(Map.of("overall_score", -1));
+
+        assertThat(high.isValid()).isTrue();
+        assertThat(high.getScore()).isEqualTo(10.0);
+        assertThat(low.isValid()).isTrue();
+        assertThat(low.getScore()).isEqualTo(0.0);
     }
 
     @Test

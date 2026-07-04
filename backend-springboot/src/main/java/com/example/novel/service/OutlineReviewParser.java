@@ -85,22 +85,7 @@ public class OutlineReviewParser {
     }
 
     private static Double parseScore(Object value) {
-        if (value == null) return null;
-        if (value instanceof Number n) {
-            double d = n.doubleValue();
-            return (d >= 0 && d <= 10) ? d : null;
-        }
-        String s = value.toString().trim();
-        // 处理 "8.5/10" 格式
-        if (s.contains("/")) {
-            s = s.split("/")[0].trim();
-        }
-        try {
-            double d = Double.parseDouble(s);
-            return (d >= 0 && d <= 10) ? d : null;
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return ScoreUtils.normalizeOutlineScore(value);
     }
 
     private static String str(Object value) {

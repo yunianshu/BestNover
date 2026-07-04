@@ -6,6 +6,7 @@ import com.example.novel.dto.CharacterDto;
 import com.example.novel.service.BibleService;
 import com.example.novel.service.CharacterService;
 import com.example.novel.service.OutlinerService;
+import com.example.novel.service.ScoreUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -53,7 +54,7 @@ public class OutlineController {
                 "chapterNo", outline.getChapterNo(),
                 "title", outline.getTitle() != null ? outline.getTitle() : "",
                 "summary", outline.getSummary(),
-                "score", outline.getOverallScore() != null ? outline.getOverallScore() : 0));
+                "score", outline.getOverallScore() != null ? ScoreUtils.clampOutlineScore(outline.getOverallScore()) : 0));
     }
 
     @GetMapping("/api/projects/{projectId}/outlines")
@@ -67,7 +68,7 @@ public class OutlineController {
                 m.put("title", o.getTitle());
                 m.put("summary", o.getSummary());
                 m.put("storyBeat", o.getStoryBeat());
-                m.put("overallScore", o.getOverallScore());
+                m.put("overallScore", ScoreUtils.clampOutlineScore(o.getOverallScore()));
                 m.put("status", o.getStatus() != null ? o.getStatus().name() : null);
                 m.put("location", o.getLocation());
                 m.put("mood", o.getMood());

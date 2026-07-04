@@ -57,14 +57,14 @@ public class QualityReviewService {
 
         if (aiWorkerClient.isApiKeyAvailable()) {
             Map<String, Object> result = aiWorkerClient.syncQualityReview(content, "");
-            review.setScore(toInt(result.get("score"), 70));
+            review.setScore(toInt(result.get("score"), ScoreUtils.DEFAULT_CHAPTER_QUALITY_SCORE));
             review.setSummary((String) result.getOrDefault("summary", "质量审稿完成"));
             review = qualityReviewRepository.save(review);
             List<QualityIssue> issues = parseIssues(review.getId(), (List<Map<String, Object>>) result.get("issues"));
             issues = qualityIssueRepository.saveAll(issues);
             review.setIssues(issues);
         } else {
-            review.setScore(78);
+            review.setScore(ScoreUtils.DEFAULT_CHAPTER_QUALITY_SCORE);
             review.setSummary("MVP 基础质量检查完成（未配置 AI API Key，返回示例结果）。");
             review = qualityReviewRepository.save(review);
             List<QualityIssue> issues = createMockIssues(review.getId(), chapter);
@@ -133,13 +133,7 @@ public class QualityReviewService {
     }
 
     private int toInt(Object value, int defaultValue) {
-        if (value == null) return defaultValue;
-        if (value instanceof Number) return ((Number) value).intValue();
-        try {
-            return Integer.parseInt(value.toString());
-        } catch (NumberFormatException e) {
-            return defaultValue;
-        }
+        return ScoreUtils.clampPercentScore(value, defaultValue);
     }
 
     private QualityReviewResponse toResponse(QualityReview review) {
@@ -148,7 +142,7 @@ public class QualityReviewService {
         r.setChapterId(review.getChapterId());
         r.setVersionId(review.getVersionId());
         r.setReviewType(review.getReviewType());
-        r.setScore(review.getScore());
+        r.setScore(ScoreUtils.clampPercentScore(review.getScore()));
         r.setSummary(review.getSummary());
         r.setCreatedAt(review.getCreatedAt());
         List<QualityIssue> issues = review.getIssues();

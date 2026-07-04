@@ -31,7 +31,7 @@ public class ChapterVersionService {
         version.setVersionType(req.getVersionType() != null ? req.getVersionType() : com.example.novel.enums.ChapterVersionType.draft);
         version.setContent(req.getContent());
         version.setChangeSummary(req.getChangeSummary());
-        version.setQualityScore(req.getQualityScore());
+        version.setQualityScore(ScoreUtils.clampPercentScore(req.getQualityScore()));
         version.setStatus(com.example.novel.enums.ChapterVersionStatus.active);
         version.setCreatedBy(req.getCreatedBy());
         if (version.getVersionType() == com.example.novel.enums.ChapterVersionType.draft) {
@@ -71,7 +71,7 @@ public class ChapterVersionService {
         }
         if (req.getVersionType() != null) version.setVersionType(req.getVersionType());
         if (req.getChangeSummary() != null) version.setChangeSummary(req.getChangeSummary());
-        if (req.getQualityScore() != null) version.setQualityScore(req.getQualityScore());
+        if (req.getQualityScore() != null) version.setQualityScore(ScoreUtils.clampPercentScore(req.getQualityScore()));
         if (req.getStatus() != null) version.setStatus(req.getStatus());
         return toResponse(chapterVersionRepository.save(version));
     }
@@ -84,7 +84,7 @@ public class ChapterVersionService {
         dto.setVersionType(version.getVersionType());
         dto.setContent(version.getContent());
         dto.setChangeSummary(version.getChangeSummary());
-        dto.setQualityScore(version.getQualityScore());
+        dto.setQualityScore(ScoreUtils.clampPercentScore(version.getQualityScore()));
         dto.setStatus(version.getStatus());
         dto.setCreatedBy(version.getCreatedBy());
         dto.setCreatedAt(version.getCreatedAt());

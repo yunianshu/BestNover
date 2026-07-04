@@ -276,6 +276,7 @@ public class AutomationService {
                     }
                     log.info("Automation job {}: reviews done for chapter {}, qualityScore={}, deAiScore={}",
                         jobId, chapterNo, qualityResponse.getScore(), deAiResponse.getAiFlavorScore());
+                    updateVersionQualityScore(versionId, qualityResponse.getScore());
 
                     // 质量检查不通过时，基于审稿意见进行改写（不是重写）
                     String currentContent = getVersionContent(versionId);
@@ -332,6 +333,16 @@ public class AutomationService {
         return chapterVersionRepository.findById(versionId)
             .map(ChapterVersion::getContent)
             .orElse("");
+    }
+
+    private void updateVersionQualityScore(Long versionId, Integer score) {
+        if (versionId == null || score == null) {
+            return;
+        }
+        chapterVersionRepository.findById(versionId).ifPresent(version -> {
+            version.setQualityScore(ScoreUtils.clampPercentScore(score));
+            chapterVersionRepository.save(version);
+        });
     }
 
     private boolean needQualityRevision(QualityReviewResponse response) {

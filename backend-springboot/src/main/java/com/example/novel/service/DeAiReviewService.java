@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -92,7 +93,7 @@ public class DeAiReviewService {
                 try {
                     double raw = Double.parseDouble(score.toString());
                     scaledLocal = (int) Math.round(raw * 10);
-                    scaledLocal = Math.max(0, Math.min(100, scaledLocal));
+                    scaledLocal = ScoreUtils.clampPercentScore(scaledLocal, 0);
                     int currentScore = review.getAiFlavorScore() != null ? review.getAiFlavorScore() : 100;
                     // 本地检测为 0-10（越高越自然），换算为 0-100 分制，并取更严格（更低）的分数
                     review.setAiFlavorScore(Math.min(currentScore, scaledLocal));
@@ -101,7 +102,9 @@ public class DeAiReviewService {
             }
             String summary = review.getSummary() != null ? review.getSummary() : "";
             if (scaledLocal >= 0) {
-                summary += "\n本地确定性 AI 味评分：" + (scaledLocal / 10) + "/10（换算后 " + scaledLocal + "/100）。";
+                summary += "\n本地确定性 AI 味评分："
+                    + String.format(Locale.ROOT, "%.1f", scaledLocal / 10.0)
+                    + "/10（换算后 " + scaledLocal + "/100）。";
             } else {
                 summary += "\n本地确定性 AI 味评分：" + score + "/10。";
             }
@@ -207,13 +210,7 @@ public class DeAiReviewService {
     }
 
     private int toInt(Object value, int defaultValue) {
-        if (value == null) return defaultValue;
-        if (value instanceof Number) return ((Number) value).intValue();
-        try {
-            return Integer.parseInt(value.toString());
-        } catch (NumberFormatException e) {
-            return defaultValue;
-        }
+        return ScoreUtils.clampPercentScore(value, defaultValue);
     }
 
     private DeAiReviewResponse toResponse(AiFlavorReview review) {
@@ -221,12 +218,12 @@ public class DeAiReviewService {
         r.setReviewId(review.getId());
         r.setChapterId(review.getChapterId());
         r.setVersionId(review.getVersionId());
-        r.setAiFlavorScore(review.getAiFlavorScore());
-        r.setClicheScore(review.getClicheScore());
-        r.setExplanationScore(review.getExplanationScore());
-        r.setRhythmScore(review.getRhythmScore());
-        r.setDialogueScore(review.getDialogueScore());
-        r.setEmotionScore(review.getEmotionScore());
+        r.setAiFlavorScore(ScoreUtils.clampPercentScore(review.getAiFlavorScore()));
+        r.setClicheScore(ScoreUtils.clampPercentScore(review.getClicheScore()));
+        r.setExplanationScore(ScoreUtils.clampPercentScore(review.getExplanationScore()));
+        r.setRhythmScore(ScoreUtils.clampPercentScore(review.getRhythmScore()));
+        r.setDialogueScore(ScoreUtils.clampPercentScore(review.getDialogueScore()));
+        r.setEmotionScore(ScoreUtils.clampPercentScore(review.getEmotionScore()));
         r.setSummary(review.getSummary());
         r.setCreatedAt(review.getCreatedAt());
         List<AiFlavorIssue> issues = review.getIssues();

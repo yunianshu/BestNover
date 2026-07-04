@@ -128,16 +128,6 @@ public class ContextPackService {
 
         StringBuilder content = new StringBuilder();
         content.append("# 本次 AI 任务上下文包\n\n");
-        content.append("## 〇、章节锁定(必须遵守)\n");
-        content.append("- 当前正写作的是【第 ").append(chapterNo).append(" 章】。正文标题必须写「第")
-            .append(chapterNo).append("章」或具象标题，**严禁写成「第1章」「第一章」**(那会破坏全书章节顺序)。\n");
-        content.append("- 本章是全书第 ").append(chapterNo).append(" 章，前 ").append(Math.max(0, chapterNo - 1))
-            .append(" 章已写完，本章必须**接续**前文剧情推进，不得重开新案或重复开场。\n\n");
-
-        content.append("## 一、任务说明\n");
-        content.append("- 项目：").append(project.getName()).append(" (id=").append(projectId).append(")\n");
-        content.append("- 当前章节号：").append(chapterNo).append("\n");
-        content.append("- 风格：").append(project.getStyle() != null ? project.getStyle() : "").append("\n\n");
 
         // 小说圣经
         List<Bible> bibles = bibleRepository.findByProjectIdOrderByPriorityDesc(projectId);
@@ -169,6 +159,19 @@ public class ContextPackService {
                     .append(" 已知=").append(n(state.getKnownInformation())).append("\n"));
             content.append("\n");
         }
+
+        // 章节锁定 + 任务说明(含每章变化的章号 → 动态段)置于固定金矿(圣经/角色档案)之后，
+        // 避免它在开头截断前缀、导致圣经/角色档案无法命中 MiniMax 上下文缓存。
+        content.append("## 〇、章节锁定(必须遵守)\n");
+        content.append("- 当前正写作的是【第 ").append(chapterNo).append(" 章】。正文标题必须写「第")
+            .append(chapterNo).append("章」或具象标题，**严禁写成「第1章」「第一章」**(那会破坏全书章节顺序)。\n");
+        content.append("- 本章是全书第 ").append(chapterNo).append(" 章，前 ").append(Math.max(0, chapterNo - 1))
+            .append(" 章已写完，本章必须**接续**前文剧情推进，不得重开新案或重复开场。\n\n");
+
+        content.append("## 一、任务说明\n");
+        content.append("- 项目：").append(project.getName()).append(" (id=").append(projectId).append(")\n");
+        content.append("- 当前章节号：").append(chapterNo).append("\n");
+        content.append("- 风格：").append(project.getStyle() != null ? project.getStyle() : "").append("\n\n");
 
         // 前章正文摘要(关键：用真实正文截断，解决 recent_summary 为空问题)
         List<Chapter> recentChapters = chapterRepository.findByProjectIdAndChapterNoLessThanOrderByChapterNoDesc(

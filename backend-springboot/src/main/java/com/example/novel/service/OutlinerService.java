@@ -90,7 +90,7 @@ public class OutlinerService {
             OutlineRaceService.RaceResult result = outlineRaceService.runRound(
                     projectId, chapterNo, round, fb,
                     // 生成函数
-                    candidateNo -> generateSingleCandidate(ctx, chapterNo, prev, fb),
+                    candidateNo -> generateSingleCandidate(projectId, ctx, chapterNo, prev, fb),
                     // 评分函数
                     outlineContent -> reviewSingleCandidate(ctx, outlineContent));
 
@@ -112,7 +112,7 @@ public class OutlinerService {
     /** 生成单个候选:调 Worker → 解析 → 本地结构校验。校验失败返回 null。 */
     @SuppressWarnings("unchecked")
     private OutlineRaceService.GeneratedCandidate generateSingleCandidate(
-            String context, Integer chapterNo, String prevSummaries, String feedback) {
+            Long projectId, String context, Integer chapterNo, String prevSummaries, String feedback) {
         try {
             Integer totalChapters = parseTotalChaptersFromContext(context);
             Integer volumeLen = parseVolumeLenFromContext(context);
@@ -143,7 +143,7 @@ public class OutlinerService {
             // 境界软校验(2026-06-26):仅提示,不丢弃候选。凡人阶段 power_progression 常含"修为/突破"
             // 但无境界名(主角尚无境界),硬丢弃会误杀+可能整章全候选被拒→死循环。
             // 真正的境界单调硬校验在 ChapterCommitService.applyCommit(可查前值)。
-            OutlineParseResult.ValidationResult cult = cultivationValidator.validate(outline);
+            OutlineParseResult.ValidationResult cult = cultivationValidator.validate(outline, projectId);
             if (!cult.isValid()) {
                 log.warn("候选生成: 境界校验提示(不丢弃,留待 commit 期硬校验): {}", cult.getErrors());
             }

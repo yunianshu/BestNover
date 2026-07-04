@@ -62,13 +62,23 @@ def first_missing_commit(pid, total):
     return row[0] if row else None
 
 
-def active_running():
+def my_project_running(pid, stale_min=10):
+    """本项目是否有'近期活跃'的 running 任务(按 project 隔离,支持多项目并发)。
+    用 novel_pipeline_run 判断;只认 status='RUNNING' 且 updated_at 在 stale_min 分钟内的——
+    后端重启会留下 status=RUNNING 但已死的僵尸行,靠时效过滤。
+    用 DB 的 now() 算时效(与 updated_at 同时区,避免 host/container 时差)。
+    查询失败时保守返回 True(避免重复触发同一项目)。"""
     try:
-        jobs = http("GET", "/api/automation/active", timeout=10)
-        return [j for j in (jobs if isinstance(jobs, list) else jobs.get("jobs", [])) if j.get("status") == "running"]
+        c = psycopg2.connect(**DB); cur = c.cursor()
+        cur.execute(
+            "select count(*) from novel_pipeline_run where project_id=%s and status='RUNNING'"
+            " and updated_at > now() - (%s * interval '1 minute')",
+            (pid, stale_min))
+        n = cur.fetchone()[0]; c.close()
+        return n > 0
     except Exception as e:
-        print(f"[{now()}] WARN active 查询失败: {e}")
-        return []
+        print(f"[{now()}] WARN my_project_running 查询失败(保守视为在跑): {e}")
+        return True
 
 
 def start_job(pid, start, count, outline_only):
@@ -92,16 +102,17 @@ def main():
     ap.add_argument("--total", type=int, default=2000)
     ap.add_argument("--batch", type=int, default=50)
     ap.add_argument("--poll", type=int, default=60)
+    ap.add_argument("--stale-min", type=int, default=20, help="pipeline_run 超过该分钟未更新视为僵死(默认20,容纳慢章/3轮赛马)")
     args = ap.parse_args()
-    pid, total, batch, poll = args.project, args.total, args.batch, args.poll
+    pid, total, batch, poll, stale = args.project, args.total, args.batch, args.poll, args.stale_min
 
-    print(f"[{now()}] watchdog 启动: project={pid} total={total} batch={batch} poll={poll}s")
+    print(f"[{now()}] watchdog 启动: project={pid} total={total} batch={batch} poll={poll}s stale={stale}min (项目隔离,可多开)")
     last_status = None
     while True:
         try:
             outlines, commits = counts(pid)
-            run = active_running()
-            state = f"outlines={outlines}/{total} commits={commits}/{total} active={len(run)}"
+            running = my_project_running(pid, stale)
+            state = f"[p{pid}] outlines={outlines}/{total} commits={commits}/{total} running={'Y' if running else 'N'}"
             if state != last_status:
                 print(f"[{now()}] {state}")
                 last_status = state
@@ -110,7 +121,7 @@ def main():
                 print(f"[{now()}] 全部完成! outlines={outlines} commits={commits}")
                 break
 
-            if run:
+            if running:
                 time.sleep(poll); continue
 
             # 无 running 任务,决定下一批

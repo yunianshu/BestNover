@@ -96,6 +96,7 @@ public class AiWritingService {
             String content = (String) result.getOrDefault("content", "");
             String plan = (String) result.getOrDefault("plan", "AI 初稿生成");
             ChapterVersion version = chapterService.saveVersion(chapter.getId(), content, plan, ChapterVersionType.draft.name());
+            initializeDefaultQualityScore(version);
             chapter.setContent(content);
             chapter.setWordCount(ChapterService.countWords(content));
             chapter.setStatus(ChapterStatus.draft);
@@ -118,6 +119,7 @@ public class AiWritingService {
         String jobId = jobService.createJob("GENERATE_CHAPTER_CONTENT", payload);
 
         ChapterVersion version = chapterService.saveVersion(chapter.getId(), "", "AI 生成中", ChapterVersionType.draft.name());
+        initializeDefaultQualityScore(version);
 
         AiWriteChapterResponse response = new AiWriteChapterResponse();
         response.setChapterId(chapter.getId());
@@ -141,6 +143,14 @@ public class AiWritingService {
         chapter.setWordCount(ChapterService.countWords(content));
         chapter.setStatus(ChapterStatus.draft);
         chapterRepository.save(chapter);
+    }
+
+    private void initializeDefaultQualityScore(ChapterVersion version) {
+        if (version == null || version.getQualityScore() != null) {
+            return;
+        }
+        version.setQualityScore(ScoreUtils.DEFAULT_CHAPTER_QUALITY_SCORE);
+        chapterVersionRepository.save(version);
     }
 
 }

@@ -1,29 +1,29 @@
 package com.example.novel.service;
 
 import com.example.novel.dto.OutlineParseResult;
-import com.example.novel.enums.CultivationRealm;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 仙侠境界(大纲侧)软校验(2026-06-26)。克隆 OutlineStructureValidator 的无状态 @Service 模式。
+ * 境界(大纲侧)软校验(2026-06-26 建;2026-06-28 改为按项目天梯)。
  *
- * 职责:若大纲 power_progression 出现境界/突破/进阶等线索,则要求其中至少含一个合法天梯境界名
- * (凝气/筑基/.../踏天),防止 LLM 臆造非天梯境界(如"金丹期"——仙逆天梯用"结丹")。
- *
- * 跨章"不得倒退/跳级"的硬校验在 ChapterCommitService.applyCommit(可查前值)完成;
- * 大纲侧只做廉价的结构过滤,不耗 review 配额即丢弃明显不合格候选。
- * 非仙侠项目(power_progression 不含境界线索)自动放行,零误伤。
+ * 若大纲 power_progression 出现境界/突破/进阶等线索,则要求其中至少含一个**本项目天梯**
+ * (由 RealmLadderService 从 bible power_system 解析)上的境界名,防止 LLM 臆造非天梯境界。
+ * 天梯按项目提供,支持任意题材(仙逆 / 长生武道 / …)。
+ * 跨章硬校验在 ChapterCommitService.applyCommit;大纲侧仅提示(不丢弃候选)。
  */
 @Service
+@RequiredArgsConstructor
 public class CultivationValidator {
 
-    private static final String REALM_HINT =
-        "凝气|筑基|结丹|元婴|化神|婴变|问鼎|窥涅|净涅|碎涅|天尊|踏天|境界|突破|进阶|修为";
+    private static final String REALM_HINT = "境界|突破|进阶|修为|境";
 
-    public OutlineParseResult.ValidationResult validate(OutlineParseResult outline) {
+    private final RealmLadderService realmLadderService;
+
+    public OutlineParseResult.ValidationResult validate(OutlineParseResult outline, Long projectId) {
         List<String> errors = new ArrayList<>();
         if (outline == null || outline.getPowerProgression() == null
                 || outline.getPowerProgression().isBlank()) {
@@ -37,13 +37,13 @@ public class CultivationValidator {
         if (!hintsRealm) {
             return build(true, errors); // 非境界相关,放行
         }
-        boolean hasValidRealm = false;
-        for (CultivationRealm r : CultivationRealm.values()) {
-            if (pp.contains(r.name())) { hasValidRealm = true; break; }
+        List<String> major = realmLadderService.getMajorLadder(projectId);
+        if (major.isEmpty()) {
+            return build(true, errors); // 项目无天梯,无法校验,放行
         }
+        boolean hasValidRealm = major.stream().anyMatch(pp::contains);
         if (!hasValidRealm) {
-            errors.add("power_progression 提及境界/突破但无任何合法天梯境界名"
-                + "(凝气/筑基/结丹/元婴/化神/婴变/问鼎/窥涅/净涅/碎涅/天尊/踏天)");
+            errors.add("power_progression 提及境界但不在项目天梯上: " + major);
         }
         return build(errors.isEmpty(), errors);
     }

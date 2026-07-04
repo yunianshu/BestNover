@@ -12,7 +12,7 @@ from app.embeddings.builder import build_embedding, build_summary
 from app.extractors.commit_extractor import extract_commit
 from app.llm.client import LLMClient
 from app.models import ChapterCommit, ContextPackItem, Job, JobStatus
-from app.prompts.chapter import CHAPTER_GENERATION_PROMPT
+from app.prompts.chapter import CHAPTER_SYSTEM_PROMPT, CHAPTER_USER_PROMPT
 from app.prompts.commit import CHAPTER_COMMIT_SCHEMA
 from app.reviewers.deai_reviewer import review_deai
 from app.reviewers.quality_reviewer import review_quality
@@ -289,13 +289,12 @@ async def handle_generate_chapter_content(
         context = "（上下文包为空）"
 
     await _update_step(redis_client, job.jobId, "generate", "AI 生成章节正文")
-    prompt = CHAPTER_GENERATION_PROMPT.format(
-        context_pack=context, chapter_commit_schema=CHAPTER_COMMIT_SCHEMA
-    )
+    system_prompt = CHAPTER_SYSTEM_PROMPT.format(chapter_commit_schema=CHAPTER_COMMIT_SCHEMA)
+    user_prompt = CHAPTER_USER_PROMPT.format(context_pack=context)
     text = await llm_client.chat(
         [
-            {"role": "system", "content": "你是专业长篇小说写作助手。"},
-            {"role": "user", "content": prompt},
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
         ],
         json_mode=True,
         temperature=0.7,

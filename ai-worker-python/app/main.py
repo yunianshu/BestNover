@@ -23,7 +23,7 @@ from app.fallbacks import (
 from app.jobs.worker import get_job_status, set_job_status, stop_event, worker_loop
 from app.llm.client import LLMClient
 from app.models import JobStatus
-from app.prompts.chapter import CHAPTER_GENERATION_PROMPT
+from app.prompts.chapter import CHAPTER_SYSTEM_PROMPT, CHAPTER_USER_PROMPT
 from app.prompts.commit import CHAPTER_COMMIT_SCHEMA
 from app.prompts.outline import OUTLINE_GENERATION_PROMPT
 from app.prompts.outline_review import OUTLINE_REVIEW_PROMPT
@@ -330,12 +330,11 @@ async def sync_write_chapter(req: SyncWriteChapterRequest):
     setting_lock = _extract_setting_lock(context)
     full_context = setting_lock + "\n\n" + context if setting_lock else context
 
-    prompt = CHAPTER_GENERATION_PROMPT.format(
-        context_pack=full_context, chapter_commit_schema=CHAPTER_COMMIT_SCHEMA
-    )
+    system_prompt = CHAPTER_SYSTEM_PROMPT.format(chapter_commit_schema=CHAPTER_COMMIT_SCHEMA)
+    user_prompt = CHAPTER_USER_PROMPT.format(context_pack=full_context)
     messages = [
-        {"role": "system", "content": "你是专业长篇小说写作助手。"},
-        {"role": "user", "content": prompt},
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
     ]
 
     last_error = None

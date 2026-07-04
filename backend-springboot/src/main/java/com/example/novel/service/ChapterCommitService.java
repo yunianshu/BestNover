@@ -32,6 +32,7 @@ public class ChapterCommitService {
     private final TaskRepository taskRepository;
     private final ProjectRepository projectRepository;
     private final ObjectMapper objectMapper;
+    private final RealmLadderService realmLadderService;
 
     private static final String DEFAULT_COMMIT = """
         {
@@ -128,13 +129,13 @@ public class ChapterCommitService {
                             String priorRealm = characterStateRepository
                                 .findFirstByProjectIdAndCharacterIdOrderByCreatedAtDesc(projectId, character.getId())
                                 .map(CharacterState::getCurrentRealm).orElse(null);
-                            com.example.novel.enums.CultivationRealm.Change realmChange =
-                                com.example.novel.enums.CultivationRealm.classify(priorRealm, newRealmRaw);
-                            if (realmChange == com.example.novel.enums.CultivationRealm.Change.LEGAL) {
+                            RealmLadderService.Change realmChange =
+                                realmLadderService.classify(projectId, priorRealm, newRealmRaw);
+                            if (realmChange == RealmLadderService.Change.LEGAL) {
                                 state.setCurrentRealm(newRealmRaw);
                             } else {
-                                if (realmChange == com.example.novel.enums.CultivationRealm.Change.REGRESSION
-                                        || realmChange == com.example.novel.enums.CultivationRealm.Change.JUMP) {
+                                if (realmChange == RealmLadderService.Change.REGRESSION
+                                        || realmChange == RealmLadderService.Change.JUMP) {
                                     log.warn("境界非法变迁,忽略并沿用前值: 角色={} {} -> {} ({})",
                                         name, priorRealm, newRealmRaw, realmChange);
                                 }
